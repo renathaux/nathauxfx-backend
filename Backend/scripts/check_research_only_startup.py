@@ -73,7 +73,7 @@ async def check():
     token='offline-research-only-test';api.SESSIONS[token]=legacy_owner_actor()
     start=1751328000000;v=[[10,11,9,10],[10,10.5,8,9],[8,9,5,7],[8,9.5,8,9],[9,10,9,9.5],[6,7,4,6.5],[7,8,6,7.5],[10,10.5,9,9.2],[9,11,8.9,10.6],[12,29,11,28]]
     from datetime import datetime,timezone
-    q={'strategyId':'V1','symbol':'EURUSD','candles':[dict(timestamp=datetime.fromtimestamp((start+i*300000)/1000,timezone.utc).isoformat(),open=x[0],high=x[1],low=x[2],close=x[3])for i,x in enumerate(v)],'config':{'from':start,'to':start+86400000,'initialBalance':10000,'riskFraction':.01,'cost':0}}
+    q={'strategyId':'V1','symbol':'EURUSD','candles':[dict(timestamp=datetime.fromtimestamp((start+i*300000)/1000,timezone.utc).isoformat().replace('+00:00','Z'),open=x[0],high=x[1],low=x[2],close=x[3])for i,x in enumerate(v)],'config':{'from':start,'to':start+86400000,'initialBalance':10000,'riskFraction':.01,'cost':0}}
     # HTTP handler delegates the bounded research work to a worker thread, which
     # is allowed only for this fixture after startup safety tripwires have passed.
     threading.Thread.start=original_thread_start
