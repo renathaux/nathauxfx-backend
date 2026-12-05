@@ -159,16 +159,18 @@ def validate_owner_session(token: str, legacy_sessions: dict) -> bool:
         if isinstance(session, dict)
         else ""
     )
-    if role == "admin":
+    if role == "admin" and session.get("email") != "persisted-owner-session":
         _persist_owner_session(token)
         return True
     if not _persisted_owner_session_valid(token):
         return False
-    legacy_sessions[token] = {
-        "email": "persisted-owner-session",
-        "role": "admin",
-        "auth_method": "persisted_owner_session",
-    }
+    # A durable owner token already has a server-owned identity. Reuse the
+    # same authority as api.resolve_owner_session; never invent a placeholder
+    # email or derive an owner from client-supplied fields.
+    from owner_identity import legacy_owner_actor, canonical_strategy_owner
+    actor = legacy_owner_actor()
+    canonical_strategy_owner(actor)  # fail closed if server identity is invalid
+    legacy_sessions[token] = actor
     return True
 
 

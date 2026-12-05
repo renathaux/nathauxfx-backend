@@ -2,7 +2,7 @@ name: Research engine container release
 on:
   workflow_dispatch:
   push:
-    branches: [feat/unified-research-engine]
+    branches: [feat/unified-research-engine, fix/production-research-auth]
     paths: ['Backend/**', '.github/workflows/research-engine-release.yml']
 permissions:
   contents: read
@@ -14,9 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build exact-base research overlay
-        run: docker build --build-arg RESEARCH_SOURCE_COMMIT=${{ github.sha }} --platform linux/amd64 -f Backend/Dockerfile.research -t ghcr.io/renathaux/nathauxfx-backend:research-phase3-${{ github.sha }} .
+        run: docker build --build-arg REPAIR_COMMIT=${{ github.sha }} --platform linux/amd64 -f Backend/Dockerfile.research-auth -t ghcr.io/renathaux/nathauxfx-backend:research-phase3-${{ github.sha }} .
       - name: Verify real Linux runner with no network, read-only root and 256 MiB ceiling
-        run: docker run --rm --network none --read-only --memory=256m --memory-swap=256m --pids-limit=64 --entrypoint python -e PYTHONPATH=/app/Backend ghcr.io/renathaux/nathauxfx-backend:research-phase3-${{ github.sha }} -B /opt/research-release/check.py > research-container-verification.json
+        run: docker run --rm --network none --read-only --memory=256m --memory-swap=256m --pids-limit=64 --entrypoint python -e PYTHONPATH=/app/Backend ghcr.io/renathaux/nathauxfx-backend:research-phase3-${{ github.sha }} -B /opt/research-release/check_transport.py > research-container-verification.json
       - name: Publish verified immutable candidate
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}

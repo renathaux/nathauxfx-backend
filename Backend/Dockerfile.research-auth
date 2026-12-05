@@ -1,0 +1,11 @@
+FROM ghcr.io/renathaux/nathauxfx-backend@sha256:e845b88a5a4e1b9722d9ef384f4dbed574f5a5c17910053dc1663fc32b3d1f66
+ARG REPAIR_COMMIT=unknown
+LABEL org.opencontainers.image.revision=$REPAIR_COMMIT
+USER 0:0
+COPY Backend/services/customer_forex_guard.py /app/Backend/services/customer_forex_guard.py
+COPY Backend/services/chart_transport_errors.py /app/Backend/services/chart_transport_errors.py
+COPY Backend/production_overlays/closed_market_bootstrap.py /app/Backend/closed_market_bootstrap.py
+COPY Backend/scripts/check_production_research_transport.py /opt/research-release/check_transport.py
+USER 501:1000
+# Entrypoint, worker admission, strategy code, core bytes and settings inherited.
+RUN PYTHONPATH=/app/Backend python -B /opt/research-release/check_transport.py
