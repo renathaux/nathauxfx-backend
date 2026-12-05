@@ -63,7 +63,8 @@ def create_app():
             return {'ok':True,'connected':True,'read_only':True,'operating_mode':MODE}
         except Exception:
             return JSONResponse({'ok':False,'connected':False,'operating_mode':MODE},status_code=503)
-    from services.research_chart_reader import router
+    from services.research_chart_reader import router, manifest
+    manifest() # Verify sealed data once before concurrent serving
     app.include_router(router)
     # Mount does not propagate ASGI lifespan. Boundary also rejects lifespan if
     # invoked directly, and denies all paths outside this exact method/path set.

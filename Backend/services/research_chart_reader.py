@@ -4,13 +4,22 @@ Original cTrader M5 bytes are preserved. Higher buckets require every observed
 M5 constituent. This is an explicitly uncertified historical display, never an
 execution authority and never a substitute live price stream.
 """
-import hashlib,json,pathlib,zipfile
+import hashlib,json,pathlib,zipfile,threading
+from functools import wraps
 from datetime import datetime,timezone,timedelta
 from functools import lru_cache
 from fastapi import APIRouter,HTTPException,Query
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]/'research_data'
 router=APIRouter()
+_CHART_SLOT=threading.BoundedSemaphore(1)
+def serialized(fn):
+    @wraps(fn)
+    def call(*args,**kwargs):
+        if not _CHART_SLOT.acquire(blocking=False):raise HTTPException(429,'RESEARCH_CHART_BUSY')
+        try:return fn(*args,**kwargs)
+        finally:_CHART_SLOT.release()
+    return call
 def epoch(s):return int(datetime.fromisoformat(s.replace('Z','+00:00')).timestamp())
 def stamp(t):return datetime.fromtimestamp(t,timezone.utc).isoformat().replace('+00:00','Z')
 @lru_cache(maxsize=1)
@@ -50,16 +59,19 @@ def candles(symbol,timeframe,end=None,days=62):
     return result,{'requested_start_utc':stamp(start),'end_utc':stamp(stop),'incomplete_buckets_excluded':incomplete}
 
 @router.get('/chart/live-ticks')
+@serialized
 def no_live_ticks():
     return {**metadata(),'ok':True,'live_prices':{},'live_price_health':'DISABLED_RESEARCH_ONLY','live_price_stale_symbols':['EURUSD','XAUUSD'],'live_price_last_update':None,'reason':'No live broker stream is started in research-only mode'}
 
 @router.get('/chart/candles-history')
+@serialized
 def history(symbol:str=Query(...),timeframe:str=Query(...),days:int=Query(62,ge=1,le=62),end:str|None=None):
     try:rows,window=candles(symbol.upper(),timeframe,end,days)
     except ValueError:raise HTTPException(422,'Invalid UTC end timestamp')
     return {**metadata(),**window,'symbol':symbol.upper(),'timeframe':timeframe,'count':len(rows),'candles':rows,'default_window':'ARCHIVE_END'if end is None else 'EXPLICIT_END'}
 
 @router.get('/chart/smc-structure')
+@serialized
 def structure(symbol:str='EURUSD',timeframe:str='15m',limit:int=Query(250,ge=10,le=500),end:str|None=None):
     rows,window=candles(symbol.upper(),timeframe,end)
     if not rows:raise HTTPException(404,'No archived closed candles in requested window')
