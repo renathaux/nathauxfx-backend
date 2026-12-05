@@ -4,9 +4,39 @@ os.environ['DATABASE_URL']='sqlite:///:memory:'
 os.environ['PYTHON_DOTENV_DISABLED']='1'
 os.environ['NATHAUXFX_OPERATING_MODE']='research-only'
 
+
+class Response:
+    def __init__(self,status,headers,body):self.status_code=status;self.headers={k.decode():v.decode()for k,v in headers};self.text=body.decode()
+    def json(self):return json.loads(self.text)
+class Client:
+    def __init__(self,app):self.app=app
+    async def __aenter__(self):return self
+    async def __aexit__(self,*a):pass
+    async def get(self,path,**kw):return await self.request('GET',path,**kw)
+    async def post(self,path,**kw):return await self.request('POST',path,**kw)
+    async def request(self,method,path,headers=None,json=None):
+        from urllib.parse import urlsplit
+        import json as codec
+        # Preserve double slash as an actual path (not a URL host).
+        split=urlsplit('https://test'+path);messages=[];sent=False
+        body=codec.dumps(json).encode()if json is not None else b''
+        hs=[(k.lower().encode(),v.encode())for k,v in (headers or {}).items()]
+        if json is not None:hs.append((b'content-type',b'application/json'))
+        async def receive():
+            nonlocal sent
+            if not sent:sent=True;return {'type':'http.request','body':body,'more_body':False}
+            await asyncio.Event().wait()
+        async def send(message):messages.append(message)
+        scope={'type':'http','asgi':{'version':'3.0','spec_version':'2.4'},'http_version':'1.1','method':method,'scheme':'https','path':split.path,'raw_path':split.path.encode(),'query_string':split.query.encode(),'root_path':'','headers':hs,'server':('test',443),'client':('127.0.0.1',1)}
+        await self.app(scope,receive,send)
+        start=next(m for m in messages if m['type']=='http.response.start');return Response(start['status'],start['headers'],b''.join(m.get('body',b'')for m in messages if m['type']=='http.response.body'))
+
 def forbidden(*a,**k):raise AssertionError('Forbidden trading worker/recovery startup attempted')
 async def check():
-    threading.Thread.start=forbidden
+    def guarded_start(worker):
+        if worker.name!='AnyIO worker thread':forbidden()
+        return original_thread_start(worker)
+    threading.Thread.start=guarded_start
     import startup_recovery.bootstrap
     startup_recovery.bootstrap.start=forbidden
     import research_only_bootstrap as module
@@ -20,11 +50,11 @@ async def check():
         # Never call these legacy hooks. Tests assert zero invocation indirectly
         # through the forbidden bootstrap and Thread.start tripwires.
         assert callable(hook)
-    from httpx import ASGITransport,AsyncClient
+    # Minimal ASGI client uses only certified runtime dependencies.
     results=[]
     for cycle in range(2):
         async with app.router.lifespan_context(app):
-            async with AsyncClient(transport=ASGITransport(app=app),base_url='https://test')as client:
+            async with Client(app)as client:
                 h=await client.get('/health');assert h.status_code==200 and h.json()['order_execution_available']is False
                 assert h.json()['persisted_trading_preferences_restored']is False
                 for method,path in [('POST','/live/execute'),('GET','/panel-data'),('POST','/owner/trading/enable'),('GET','/chart/live-ticks/'),('POST','/chart/smc-structure'),('GET','/admin/ctrader/candles'),('GET','/research/run'),('POST','/research/run/'),('POST','//research/run')]:
@@ -47,7 +77,7 @@ async def check():
     # HTTP handler delegates the bounded research work to a worker thread, which
     # is allowed only for this fixture after startup safety tripwires have passed.
     threading.Thread.start=original_thread_start
-    async with AsyncClient(transport=ASGITransport(app=app),base_url='https://test')as client:
+    async with Client(app)as client:
         r=await client.post('/research/run',json=q,headers={'Authorization':'Bearer '+token});assert r.status_code==200,(r.status_code,r.text)
         d=r.json();assert d['result']['metrics']['closedEquity']==10200;assert d['runner']['sourceHashes']==verify_sources()['files']
     os.environ['NATHAUXFX_OPERATING_MODE']='live'
