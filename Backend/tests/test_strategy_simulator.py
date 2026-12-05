@@ -584,6 +584,7 @@ def test_simulator_can_open_two_independent_concurrent_positions(monkeypatch):
     assert result["diagnostics"]["overlapping_entries_opened"] == 1
     assert result["metrics"]["ending_balance"] == pytest.approx(10400.0)
     assert result["execution_options"] == {
+        "execution_model": "legacy",
         "max_concurrent_positions": 2,
         "max_combined_open_risk_percent": 2.0,
     }

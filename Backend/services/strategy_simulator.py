@@ -212,7 +212,55 @@ def _closed_result(trade: VirtualTrade, candle, outcome: str, total_r: float,
     }
 
 
-def resolve_virtual_trade(trade: VirtualTrade, candle) -> dict | None:
+def resolve_virtual_trade(trade: VirtualTrade, candle, *, execution_model="legacy") -> dict | None:
+    """Resolve a candle using preserved semantics or opt-in historical integrity v2.
+
+    The v2 model observes the opening quote before intrabar extrema: stop gaps
+    fill at the open and take-profit limits fill at their level. It remains an
+    OHLC model, without spread, fees, ticks or a claim of broker fill precision.
+    No existing caller opts into v2 automatically.
+    """
+    if execution_model == "legacy":
+        return _resolve_virtual_trade_legacy(trade, candle)
+    if execution_model != "integrity_v2":
+        raise ValueError("SIMULATION_EXECUTION_MODEL_INVALID")
+
+    opening = _value(candle, "open")
+    stop = trade.protected_sl if trade.tp1_hit and trade.protected_sl is not None else trade.sl
+    if _touch_stop(trade, opening, opening, float(stop)):
+        total = trade.realized_r + trade.remaining_fraction * trade.r_at(opening)
+        outcome = "PROTECTED_SL" if trade.tp1_hit else "SL"
+        return _closed_result(trade, candle, outcome, total, exit_price=opening)
+    if _touch_profit(trade, opening, opening, trade.tp2):
+        if not trade.tp1_hit and trade.tp1 is not None and trade.r_at(trade.tp1) < trade.r_at(trade.tp2):
+            fraction = min(max(float(trade.tp1_close_fraction), 0.0), 1.0)
+            trade.tp1_hit = True
+            trade.realized_r += fraction * trade.r_at(trade.tp1)
+            trade.remaining_fraction = 1.0 - fraction
+            if trade.remaining_fraction <= 0:
+                return _closed_result(trade, candle, "TP1_FULL", trade.realized_r, exit_price=trade.tp1)
+        total = trade.realized_r + trade.remaining_fraction * trade.r_at(trade.tp2)
+        return _closed_result(trade, candle, "TP2", total, exit_price=trade.tp2)
+
+    if not trade.tp1_hit and trade.tp1 is not None and trade.r_at(trade.tp1) < trade.r_at(trade.tp2):
+        if _touch_profit(trade, opening, opening, trade.tp1):
+            fraction = min(max(float(trade.tp1_close_fraction), 0.0), 1.0)
+            trade.tp1_hit = True
+            trade.realized_r += fraction * trade.r_at(trade.tp1)
+            trade.remaining_fraction = 1.0 - fraction
+            if trade.remaining_fraction <= 0:
+                return _closed_result(trade, candle, "TP1_FULL", trade.realized_r, exit_price=trade.tp1)
+            if trade.protection_mode == "FIXED":
+                trade.protected_sl = _fixed_protection_level(trade)
+        elif trade.protection_mode == "FIXED" and trade.tp1_close_fraction < 1:
+            high, low = _value(candle, "high"), _value(candle, "low")
+            if (_touch_profit(trade, high, low, trade.tp1)
+                    and _touch_stop(trade, high, low, _fixed_protection_level(trade))):
+                return _closed_result(trade, candle, "AMBIGUOUS_INTRABAR", 0.0, resolved=False)
+    return _resolve_virtual_trade_legacy(trade, candle)
+
+
+def _resolve_virtual_trade_legacy(trade: VirtualTrade, candle) -> dict | None:
     """Advance one virtual trade through one closed OHLC candle.
 
     OHLC cannot reveal intrabar path.  Any outcome requiring an assumed reversal
@@ -322,6 +370,7 @@ def simulation_metrics(starting_balance: float, trades: list[dict]) -> dict:
     balance = start
     peak = start
     max_drawdown = 0.0
+    max_drawdown_percent = 0.0
     equity_curve = [{"trade": 0, "balance": start}]
 
     resolved = [item for item in trades if item.get("resolved") is True]
@@ -330,6 +379,8 @@ def simulation_metrics(starting_balance: float, trades: list[dict]) -> dict:
             balance += float(item.get("pnl_dollars") or 0.0)
         peak = max(peak, balance)
         max_drawdown = max(max_drawdown, peak - balance)
+        if peak > 0:
+            max_drawdown_percent = max(max_drawdown_percent, (peak - balance) / peak * 100.0)
         equity_curve.append({"trade": index, "balance": balance})
 
     wins = [item for item in resolved if float(item.get("pnl_dollars") or 0.0) > 0]
@@ -350,7 +401,7 @@ def simulation_metrics(starting_balance: float, trades: list[dict]) -> dict:
         "ambiguous_trades": sum(1 for item in trades if item.get("outcome") == "AMBIGUOUS_INTRABAR"),
         "average_r": (sum(r_values) / len(r_values)) if r_values else 0.0,
         "max_drawdown_dollars": max_drawdown,
-        "max_drawdown_percent": (max_drawdown / peak * 100.0) if peak > 0 else 0.0,
+        "max_drawdown_percent": max_drawdown_percent,
         "profit_factor": (gross_profit / abs(gross_loss)) if gross_loss < 0 else None,
         "equity_curve": equity_curve,
     }
@@ -389,7 +440,14 @@ def _evaluation_reason(evaluation) -> tuple[str | None, str | None]:
 
 def run_simulation(definition, market_bundle, symbol, start_balance, *, risk_override=None,
                    include_replay=False, evaluation_start=None, evaluation_end=None,
-                   continuation=None, finalize_open_trade=True, timeline=None, progress=None, is_cancelled=None) -> dict:
+                   continuation=None, finalize_open_trade=True, timeline=None, progress=None, is_cancelled=None,
+                   execution_model="legacy") -> dict:
+    if execution_model not in {"legacy", "integrity_v2"}:
+        raise ValueError("SIMULATION_EXECUTION_MODEL_INVALID")
+    if isinstance(continuation, dict) and continuation:
+        saved_model = continuation.get("execution_model", "legacy")
+        if saved_model != execution_model:
+            raise ValueError("SIMULATION_CONTINUATION_EXECUTION_MODEL_MISMATCH")
     value = normalize_definition(definition)
     timeline = timeline or build_market_facts(
         market_bundle,
@@ -492,7 +550,7 @@ def run_simulation(definition, market_bundle, symbol, start_balance, *, risk_ove
         if active:
             survivors = []
             for trade in active:
-                closed = resolve_virtual_trade(trade, candle)
+                closed = resolve_virtual_trade(trade, candle, execution_model=execution_model)
                 if closed is not None:
                     closed_on_candle = True
                     trades.append(closed)
@@ -710,10 +768,12 @@ def run_simulation(definition, market_bundle, symbol, start_balance, *, risk_ove
         "equity_curve": metrics["equity_curve"],
         "diagnostics": diagnostics,
         "execution_options": {
+            "execution_model": execution_model,
             "max_concurrent_positions": max_positions,
             "max_combined_open_risk_percent": risk_cap_percent,
         },
         "continuation": {
+            "execution_model": execution_model,
             "balance": float(balance),
             "evaluator_status": str(state.status),
             "pending_setup": state.pending_setup,

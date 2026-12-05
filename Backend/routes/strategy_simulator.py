@@ -44,6 +44,7 @@ class SimulationRequest(BaseModel):
     start: datetime
     end: datetime
     mode: Literal["FAST", "REPLAY"] = "FAST"
+    execution_model: Literal["legacy", "integrity_v2"] = "legacy"
     risk_override: RiskOverride | None = None
     candles_5m: list[SimulationCandle]
     continuation: dict | None = None
@@ -175,6 +176,7 @@ def strategy_simulation_run(payload: SimulationRequest, request: Request):
                 evaluation_end=payload.end,
                 continuation=payload.continuation,
                 finalize_open_trade=payload.finalize,
+                **({"execution_model": payload.execution_model} if payload.execution_model != "legacy" else {}),
             )
     except HTTPException:
         raise
@@ -226,6 +228,7 @@ def manual_replay_history(payload: ManualHistoryRequest, request: Request):
 
 
 class FastJobRequest(BaseModel):
+    execution_model: Literal["legacy", "integrity_v2"] = "legacy"
     strategy_id: str
     strategy_name: str | None = None
     strategy_definition: dict
@@ -249,6 +252,8 @@ def create_fast_job(payload: FastJobRequest, request: Request):
     from services.strategy_studio_schema import normalize_definition
     from services.strategy_fast_jobs import JobBusy
     actor=_actor(request, mutation=True)
+    if payload.execution_model != "legacy":
+        raise HTTPException(status_code=400, detail="FAST_JOB_EXECUTION_MODEL_UNSUPPORTED_USE_STATIC_RUN")
     try:
         definition=normalize_definition(payload.strategy_definition)
         if payload.symbol not in definition['symbols']:raise ValueError('Simulation symbol is not allowed by this strategy.')

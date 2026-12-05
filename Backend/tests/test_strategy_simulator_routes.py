@@ -366,3 +366,44 @@ def test_route_uses_stacking_rules_from_strategy_definition(monkeypatch):
     assert calls["definition"]["risk"]["max_combined_open_risk_percent"] == pytest.approx(3.0)
     assert result["assumptions"]["max_concurrent_positions"] == 3
     assert result["assumptions"]["max_combined_open_risk_percent"] == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize("model,expected_r", [("legacy", -1), ("integrity_v2", -2)])
+def test_static_route_execution_model_reaches_real_gap_resolver(monkeypatch, model, expected_r):
+    @contextmanager
+    def fake_pinned():
+        yield SimpleNamespace(scope="CTRADER:DEMO:fixture")
+    monkeypatch.setattr(route, "_actor", lambda request: {"email": "fixture@example.com"})
+    monkeypatch.setattr(route, "pinned_account", fake_pinned)
+    row = dict(timestamp="2026-09-01T00:05:00Z", open=80, high=85, low=75, close=82)
+    continuation = dict(balance=1000, execution_model=model, active_trade=dict(
+        trade_id="gap", entry_time="2026-09-01T00:00:00Z", entry=100, sl=90,
+        tp1=None, tp2=120, side="BUY", risk_dollars=100))
+    request = payload(execution_model=model, candles_5m=[row], continuation=continuation)
+    result = route.strategy_simulation_run(request, SimpleNamespace())
+    assert result["trades"][0]["r"] == expected_r
+    assert result["execution_options"]["execution_model"] == model
+    assert result["continuation"]["execution_model"] == model
+    assert result["assumptions"]["live_trading_enabled"] is False
+
+
+def test_static_route_rejects_switching_execution_model_in_continuation(monkeypatch):
+    @contextmanager
+    def fake_pinned():
+        yield SimpleNamespace(scope="CTRADER:DEMO:fixture")
+    monkeypatch.setattr(route, "_actor", lambda request: {"email": "fixture@example.com"})
+    monkeypatch.setattr(route, "pinned_account", fake_pinned)
+    with pytest.raises(HTTPException) as exc:
+        route.strategy_simulation_run(payload(execution_model="integrity_v2", continuation=dict(balance=1000)), SimpleNamespace())
+    assert exc.value.status_code == 409
+    assert "EXECUTION_MODEL" in exc.value.detail
+
+
+def test_background_fast_explicitly_rejects_integrity_until_supported(monkeypatch):
+    monkeypatch.setattr(route, "_actor", lambda request, **kwargs: {"email": "fixture@example.com"})
+    request = route.FastJobRequest(strategy_id="fixture", strategy_definition=definition(), symbol="EURUSD",
+        start="2026-09-01T00:00Z", end="2026-09-02T00:00Z", execution_model="integrity_v2")
+    with pytest.raises(HTTPException) as exc:
+        route.create_fast_job(request, SimpleNamespace())
+    assert exc.value.status_code == 400
+    assert "EXECUTION_MODEL" in exc.value.detail
