@@ -1,0 +1,9 @@
+FROM ghcr.io/renathaux/nathauxfx-backend@sha256:94f5f093107f382a5f68a7e66dfb8a396b6609a2377ff693abd7220e8f241224
+ARG PACKAGING_COMMIT
+USER 0:0
+COPY Backend/scripts/seal_research_release.py /opt/release-repair/seal.py
+RUN python -B /opt/release-repair/seal.py --root /app --anchor /opt/flowsignal-release/expectations.json --commit "$PACKAGING_COMMIT" --base sha256:94f5f093107f382a5f68a7e66dfb8a396b6609a2377ff693abd7220e8f241224 > /opt/release-repair/seal-result.json
+USER 501:1000
+# Pure capture only: never start the application, recover, acquire or reconcile.
+RUN PYTHONPATH=/app/Backend python -B -c 'from live_integrity.build_identity import capture; print(capture())'
+# Candidate is not deployed automatically. No entrypoint or settings change.

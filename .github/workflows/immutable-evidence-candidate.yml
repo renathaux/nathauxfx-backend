@@ -1,0 +1,32 @@
+name: Immutable research overlay evidence candidate
+on:
+  push:
+    branches: [fix/immutable-overlay-evidence]
+    paths: ['Backend/scripts/seal_research_release.py', 'Backend/Dockerfile.immutable-evidence', '.github/workflows/immutable-evidence-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  verify-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build immutable evidence candidate without starting application
+        run: docker build --platform linux/amd64 --build-arg PACKAGING_COMMIT=${{ github.sha }} -f Backend/Dockerfile.immutable-evidence -t ghcr.io/renathaux/nathauxfx-backend:immutable-evidence-${{ github.sha }} .
+      - name: Verify original build-identity verifier offline and read-only
+        run: docker run --rm --network none --read-only --memory=256m --memory-swap=256m --pids-limit=32 --entrypoint python -e PYTHONPATH=/app/Backend ghcr.io/renathaux/nathauxfx-backend:immutable-evidence-${{ github.sha }} -B -c 'import json; from live_integrity.build_identity import capture; print(json.dumps(capture(),sort_keys=True))' > immutable-capture.json
+      - name: Publish candidate only; never deploy or acquire production authority
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push ghcr.io/renathaux/nathauxfx-backend:immutable-evidence-${{ github.sha }}
+          docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/renathaux/nathauxfx-backend:immutable-evidence-${{ github.sha }} > immutable-candidate-image.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: immutable-evidence-candidate
+          path: |
+            immutable-capture.json
+            immutable-candidate-image.txt
