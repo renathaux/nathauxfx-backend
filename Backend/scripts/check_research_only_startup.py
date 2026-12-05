@@ -60,7 +60,7 @@ async def check():
                 for method,path in [('POST','/live/execute'),('GET','/panel-data'),('POST','/owner/trading/enable'),('GET','/chart/live-ticks/'),('POST','/chart/smc-structure'),('GET','/admin/ctrader/candles'),('GET','/research/run'),('POST','/research/run/'),('POST','//research/run')]:
                     r=await client.request(method,path);assert r.status_code in {423,404},(path,r.status_code)
                 r=await client.get('/chart/live-ticks',headers={'Origin':'https://www.nathauxfx.com'});assert r.status_code==200 and r.json()['live_prices']=={};assert r.headers['access-control-allow-origin']=='https://www.nathauxfx.com'
-                r=await client.get('/chart/candles-history?symbol=EURUSD&timeframe=15m&days=2');assert r.status_code==200 and r.json()['count']>0 and r.json()['strategy_authority']is False
+                r=await client.get('/chart/candles-history?symbol=EURUSD&timeframe=15m&days=2');assert r.status_code==200 and r.json()['count']>0 and r.json()['strategy_authority']is False,(r.status_code,r.text[:1000])
                 r=await client.get('/chart/smc-structure?symbol=XAUUSD&timeframe=5m');assert r.status_code==200 and r.json()['strategy_authority']is False
                 r=await client.post('/research/run',json={});assert r.status_code==401
                 assert getattr(api,'_recovery_runtime',None)is None
