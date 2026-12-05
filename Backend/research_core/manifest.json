@@ -1,7 +1,10 @@
 {
-  "sourceCommit": "464524546ce79a86c7175f6e40a8f0d63f5a76e7",
+  "sourceCommit": "acda460a569aa77e294d97820f4e665f57437fd8",
   "files": {
-    "research-execution.js": "fd19f61c002e4eaf1dccd08d8de8ee9d40b8274ccb8fa53890f5f6d923820252",
+    "research-rational.js": "6cc588e99fe1c4ca4eb3e25a19d2a22368b44882cc5dece3d82c1aeac50d1e89",
+    "research-eligibility.js": "b4a1583de7853f10423be8f4d56593581f62d9257024dce1069c5f4a85bec5f2",
+    "research-controlled.js": "ffee3d86f5dacd9afa52c5f55fdc4bb52012238ab1c5c80a5e21cbbd9b7abadb",
+    "research-execution.js": "b5b93c0b801d0aeec1f218a7dd55d498c855f49981b20527ea371fd621f266cb",
     "historical-integrity.js": "eb0c6d70a3e98083b1101717164e039b763e7c4f90a1036161d1a11da798fe6e",
     "manual-replay-indicator.js": "70ab095cf44298f086a2f91dba6cdc24325e5ce87120218649f7401b9ed0fafe",
     "integrity-backtest.js": "b7729240d0b7dc7afb56ef84cb3013546ee04082e825c0b19ff88c4690a16c08",

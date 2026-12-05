@@ -1,0 +1,18 @@
+# Preserve the verified research-only factory and all trading locks.
+FROM ghcr.io/renathaux/nathauxfx-backend@sha256:544ad1e12cf0c1b4eab7b3673f3a8ceae92296b66c5e267a892c7aa0dc71603f
+ARG PACKAGING_COMMIT
+USER 0:0
+COPY Backend/research_core /app/Backend/research_core
+COPY Backend/services/research_runner.py /app/Backend/services/research_runner.py
+COPY Backend/scripts/seal_research_release.py /opt/release-repair/seal.py
+COPY Backend/scripts/check_research_only_startup.py /opt/release-repair/check_research_only_startup.py
+COPY Backend/scripts/check_controlled_research.py /opt/research-release/check_controlled_research.py
+COPY Backend/tests/fixtures/controlled-research-known-answers.json /opt/research-release/controlled-research-known-answers.json
+RUN python -B /opt/release-repair/seal.py --root /app --anchor /opt/flowsignal-release/expectations.json --commit "$PACKAGING_COMMIT" --base sha256:544ad1e12cf0c1b4eab7b3673f3a8ceae92296b66c5e267a892c7aa0dc71603f > /opt/release-repair/phase71-seal-result.json
+ENV NATHAUXFX_OPERATING_MODE=research-only
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONPATH=/app/Backend
+USER 501:1000
+RUN python -B -c 'from live_integrity.build_identity import capture; print(capture())'
+ENTRYPOINT []
+CMD ["sh", "-c", "exec python -B -m uvicorn research_only_bootstrap:create_app --factory --host 0.0.0.0 --port ${PORT:-8000}"]

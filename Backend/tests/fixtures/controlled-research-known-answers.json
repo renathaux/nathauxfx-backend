@@ -1,0 +1,659 @@
+[
+  {
+    "name": "profitable",
+    "request": {
+      "strategyId": "V1",
+      "symbol": "EURUSD",
+      "candles": [
+        {
+          "timestamp": "2025-07-01T00:00:00Z",
+          "open": 10,
+          "high": 11,
+          "low": 9,
+          "close": 10
+        },
+        {
+          "timestamp": "2025-07-01T00:05:00Z",
+          "open": 10,
+          "high": 10.5,
+          "low": 8,
+          "close": 9
+        },
+        {
+          "timestamp": "2025-07-01T00:10:00Z",
+          "open": 8,
+          "high": 9,
+          "low": 5,
+          "close": 7
+        },
+        {
+          "timestamp": "2025-07-01T00:15:00Z",
+          "open": 8,
+          "high": 9.5,
+          "low": 8,
+          "close": 9
+        },
+        {
+          "timestamp": "2025-07-01T00:20:00Z",
+          "open": 9,
+          "high": 10,
+          "low": 9,
+          "close": 9.5
+        },
+        {
+          "timestamp": "2025-07-01T00:25:00Z",
+          "open": 6,
+          "high": 7,
+          "low": 4,
+          "close": 6.5
+        },
+        {
+          "timestamp": "2025-07-01T00:30:00Z",
+          "open": 7,
+          "high": 8,
+          "low": 6,
+          "close": 7.5
+        },
+        {
+          "timestamp": "2025-07-01T00:35:00Z",
+          "open": 10,
+          "high": 10.5,
+          "low": 9,
+          "close": 9.2
+        },
+        {
+          "timestamp": "2025-07-01T00:40:00Z",
+          "open": 9,
+          "high": 11,
+          "low": 8.9,
+          "close": 10.6
+        },
+        {
+          "timestamp": "2025-07-01T00:45:00Z",
+          "open": 12,
+          "high": 29,
+          "low": 11,
+          "close": 28
+        }
+      ],
+      "config": {
+        "from": 1751329800000,
+        "to": 1751331000000,
+        "initialBalance": 10000,
+        "riskFraction": 0.01,
+        "cost": 0,
+        "configuration": {
+          "rr": 2
+        },
+        "terminalPolicy": "MARK_OPEN"
+      },
+      "dataset": {
+        "source": "SYNTHETIC_KNOWN_ANSWER",
+        "revision": "phase71-v1-controls"
+      }
+    },
+    "expectedEquity": 10200,
+    "reference": {
+      "trades": [
+        {
+          "id": "V1|1751330700000|1|0",
+          "strategyId": "V1",
+          "signalIndex": 8,
+          "signalCandleTime": 1751330400000,
+          "signalTime": 1751330700000,
+          "availableAt": 1751330700000,
+          "side": 1,
+          "stop": 4.0,
+          "rr": 2,
+          "entryType": "MARKET",
+          "referencePrice": 10.6,
+          "sweepPrice": 5.0,
+          "fvg": {
+            "low": 7.0,
+            "high": 9.0
+          },
+          "structure": 0,
+          "entry": 12.0,
+          "entryTime": 1751330700000,
+          "target": 28.0,
+          "quantity": 12.5,
+          "initialRiskCash": 100.0,
+          "risk": 8.0,
+          "entryFee": 0.0,
+          "exitFee": 0.0,
+          "barsHeld": 1,
+          "exitPrice": 28.0,
+          "exitTime": 1751331000000,
+          "reason": "TARGET",
+          "timePrecision": "M5_CLOSE_OBSERVATION_BOUND",
+          "grossPnl": 200.0,
+          "netPnl": 200.0,
+          "grossR": 2.0,
+          "netR": 2.0,
+          "r": 2.0
+        }
+      ],
+      "rejected": [],
+      "metrics": {
+        "closedEquity": 10200.0,
+        "markedEquity": 10200.0,
+        "knownPrefixCash": 10200.0,
+        "netProfit": 200.0,
+        "closedDrawdown": 0.0,
+        "closedDrawdownPct": 0.0,
+        "markedDrawdown": 0.0,
+        "markedDrawdownPct": 0.0
+      },
+      "equity": [
+        {
+          "time": 1751329800000,
+          "closed": 10000.0,
+          "marked": 10000.0
+        },
+        {
+          "time": 1751330100000,
+          "closed": 10000.0,
+          "marked": 10000.0
+        },
+        {
+          "time": 1751330400000,
+          "closed": 10000.0,
+          "marked": 10000.0
+        },
+        {
+          "time": 1751330700000,
+          "closed": 10000.0,
+          "marked": 10000.0
+        },
+        {
+          "time": 1751331000000,
+          "closed": 10200.0,
+          "marked": 10200.0
+        }
+      ],
+      "events": [
+        {
+          "type": "SIGNAL",
+          "id": "V1|1751330700000|1|0",
+          "time": 1751330700000
+        },
+        {
+          "type": "ENTRY",
+          "id": "V1|1751330700000|1|0",
+          "time": 1751330700000,
+          "price": 12.0
+        },
+        {
+          "type": "EXIT",
+          "time": 1751331000000,
+          "id": "V1|1751330700000|1|0",
+          "reason": "TARGET"
+        }
+      ],
+      "certified": true,
+      "halted": false,
+      "entryHalted": false,
+      "position": null,
+      "pending": null,
+      "signals": [
+        {
+          "id": "V1|1751330700000|1|0",
+          "strategyId": "V1",
+          "signalIndex": 8,
+          "signalCandleTime": 1751330400000,
+          "signalTime": 1751330700000,
+          "availableAt": 1751330700000,
+          "side": 1,
+          "stop": 4.0,
+          "rr": 2,
+          "entryType": "MARKET",
+          "referencePrice": 10.6,
+          "sweepPrice": 5.0,
+          "fvg": {
+            "low": 7.0,
+            "high": 9.0
+          },
+          "structure": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "losing",
+    "request": {
+      "strategyId": "V1",
+      "symbol": "EURUSD",
+      "candles": [
+        {
+          "timestamp": "2025-07-01T00:00:00Z",
+          "open": 10,
+          "high": 11,
+          "low": 9,
+          "close": 10
+        },
+        {
+          "timestamp": "2025-07-01T00:05:00Z",
+          "open": 10,
+          "high": 10.5,
+          "low": 8,
+          "close": 9
+        },
+        {
+          "timestamp": "2025-07-01T00:10:00Z",
+          "open": 8,
+          "high": 9,
+          "low": 5,
+          "close": 7
+        },
+        {
+          "timestamp": "2025-07-01T00:15:00Z",
+          "open": 8,
+          "high": 9.5,
+          "low": 8,
+          "close": 9
+        },
+        {
+          "timestamp": "2025-07-01T00:20:00Z",
+          "open": 9,
+          "high": 10,
+          "low": 9,
+          "close": 9.5
+        },
+        {
+          "timestamp": "2025-07-01T00:25:00Z",
+          "open": 6,
+          "high": 7,
+          "low": 4,
+          "close": 6.5
+        },
+        {
+          "timestamp": "2025-07-01T00:30:00Z",
+          "open": 7,
+          "high": 8,
+          "low": 6,
+          "close": 7.5
+        },
+        {
+          "timestamp": "2025-07-01T00:35:00Z",
+          "open": 10,
+          "high": 10.5,
+          "low": 9,
+          "close": 9.2
+        },
+        {
+          "timestamp": "2025-07-01T00:40:00Z",
+          "open": 9,
+          "high": 11,
+          "low": 8.9,
+          "close": 10.6
+        },
+        {
+          "timestamp": "2025-07-01T00:45:00Z",
+          "open": 12,
+          "high": 13,
+          "low": 3,
+          "close": 4
+        }
+      ],
+      "config": {
+        "from": 1751329800000,
+        "to": 1751331000000,
+        "initialBalance": 10000,
+        "riskFraction": 0.01,
+        "cost": 0,
+        "configuration": {
+          "rr": 2
+        },
+        "terminalPolicy": "MARK_OPEN"
+      },
+      "dataset": {
+        "source": "SYNTHETIC_KNOWN_ANSWER",
+        "revision": "phase71-v1-controls"
+      }
+    },
+    "expectedEquity": 9900,
+    "reference": {
+      "trades": [
+        {
+          "id": "V1|1751330700000|1|0",
+          "strategyId": "V1",
+          "signalIndex": 8,
+          "signalCandleTime": 1751330400000,
+          "signalTime": 1751330700000,
+          "availableAt": 1751330700000,
+          "side": 1,
+          "stop": 4.0,
+          "rr": 2,
+          "entryType": "MARKET",
+          "referencePrice": 10.6,
+          "sweepPrice": 5.0,
+          "fvg": {
+            "low": 7.0,
+            "high": 9.0
+          },
+          "structure": 0,
+          "entry": 12.0,
+          "entryTime": 1751330700000,
+          "target": 28.0,
+          "quantity": 12.5,
+          "initialRiskCash": 100.0,
+          "risk": 8.0,
+          "entryFee": 0.0,
+          "exitFee": 0.0,
+          "barsHeld": 1,
+          "exitPrice": 4.0,
+          "exitTime": 1751331000000,
+          "reason": "STOP",
+          "timePrecision": "M5_CLOSE_OBSERVATION_BOUND",
+          "grossPnl": -100.0,
+          "netPnl": -100.0,
+          "grossR": -1.0,
+          "netR": -1.0,
+          "r": -1.0
+        }
+      ],
+      "rejected": [],
+      "metrics": {
+        "closedEquity": 9900.0,
+        "markedEquity": 9900.0,
+        "knownPrefixCash": 9900.0,
+        "netProfit": -100.0,
+        "closedDrawdown": 100.0,
+        "closedDrawdownPct": 1.0,
+        "markedDrawdown": 100.0,
+        "markedDrawdownPct": 1.0
+      },
+      "equity": [
+        {
+          "time": 1751329800000,
+          "closed": 10000.0,
+          "marked": 10000.0
+        },
+        {
+          "time": 1751330100000,
+          "closed": 10000.0,
+          "marked": 10000.0
+        },
+        {
+          "time": 1751330400000,
+          "closed": 10000.0,
+          "marked": 10000.0
+        },
+        {
+          "time": 1751330700000,
+          "closed": 10000.0,
+          "marked": 10000.0
+        },
+        {
+          "time": 1751331000000,
+          "closed": 9900.0,
+          "marked": 9900.0
+        }
+      ],
+      "events": [
+        {
+          "type": "SIGNAL",
+          "id": "V1|1751330700000|1|0",
+          "time": 1751330700000
+        },
+        {
+          "type": "ENTRY",
+          "id": "V1|1751330700000|1|0",
+          "time": 1751330700000,
+          "price": 12.0
+        },
+        {
+          "type": "EXIT",
+          "time": 1751331000000,
+          "id": "V1|1751330700000|1|0",
+          "reason": "STOP"
+        }
+      ],
+      "certified": true,
+      "halted": false,
+      "entryHalted": false,
+      "position": null,
+      "pending": null,
+      "signals": [
+        {
+          "id": "V1|1751330700000|1|0",
+          "strategyId": "V1",
+          "signalIndex": 8,
+          "signalCandleTime": 1751330400000,
+          "signalTime": 1751330700000,
+          "availableAt": 1751330700000,
+          "side": 1,
+          "stop": 4.0,
+          "rr": 2,
+          "entryType": "MARKET",
+          "referencePrice": 10.6,
+          "sweepPrice": 5.0,
+          "fvg": {
+            "low": 7.0,
+            "high": 9.0
+          },
+          "structure": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "break-even",
+    "request": {
+      "strategyId": "V1",
+      "symbol": "EURUSD",
+      "candles": [
+        {
+          "timestamp": "2025-07-01T00:00:00Z",
+          "open": 10,
+          "high": 11,
+          "low": 9,
+          "close": 10
+        },
+        {
+          "timestamp": "2025-07-01T00:05:00Z",
+          "open": 10,
+          "high": 10.5,
+          "low": 8,
+          "close": 9
+        },
+        {
+          "timestamp": "2025-07-01T00:10:00Z",
+          "open": 8,
+          "high": 9,
+          "low": 5,
+          "close": 7
+        },
+        {
+          "timestamp": "2025-07-01T00:15:00Z",
+          "open": 8,
+          "high": 9.5,
+          "low": 8,
+          "close": 9
+        },
+        {
+          "timestamp": "2025-07-01T00:20:00Z",
+          "open": 9,
+          "high": 10,
+          "low": 9,
+          "close": 9.5
+        },
+        {
+          "timestamp": "2025-07-01T00:25:00Z",
+          "open": 6,
+          "high": 7,
+          "low": 4,
+          "close": 6.5
+        },
+        {
+          "timestamp": "2025-07-01T00:30:00Z",
+          "open": 7,
+          "high": 8,
+          "low": 6,
+          "close": 7.5
+        },
+        {
+          "timestamp": "2025-07-01T00:35:00Z",
+          "open": 10,
+          "high": 10.5,
+          "low": 9,
+          "close": 9.2
+        },
+        {
+          "timestamp": "2025-07-01T00:40:00Z",
+          "open": 9,
+          "high": 11,
+          "low": 8.9,
+          "close": 10.6
+        },
+        {
+          "timestamp": "2025-07-01T00:45:00Z",
+          "open": 12,
+          "high": 29,
+          "low": 11,
+          "close": 28
+        }
+      ],
+      "config": {
+        "from": 1751329800000,
+        "to": 1751331000000,
+        "initialBalance": 10000,
+        "riskFraction": 0.01,
+        "cost": 16,
+        "configuration": {
+          "rr": 2
+        },
+        "terminalPolicy": "MARK_OPEN"
+      },
+      "dataset": {
+        "source": "SYNTHETIC_KNOWN_ANSWER",
+        "revision": "phase71-v1-controls"
+      }
+    },
+    "expectedEquity": 10000,
+    "reference": {
+      "trades": [
+        {
+          "id": "V1|1751330700000|1|0",
+          "strategyId": "V1",
+          "signalIndex": 8,
+          "signalCandleTime": 1751330400000,
+          "signalTime": 1751330700000,
+          "availableAt": 1751330700000,
+          "side": 1,
+          "stop": 4.0,
+          "rr": 2,
+          "entryType": "MARKET",
+          "referencePrice": 10.6,
+          "sweepPrice": 5.0,
+          "fvg": {
+            "low": 7.0,
+            "high": 9.0
+          },
+          "structure": 0,
+          "entry": 12.0,
+          "entryTime": 1751330700000,
+          "target": 28.0,
+          "quantity": 12.5,
+          "initialRiskCash": 100.0,
+          "risk": 8.0,
+          "entryFee": 100.0,
+          "exitFee": 100.0,
+          "barsHeld": 1,
+          "exitPrice": 28.0,
+          "exitTime": 1751331000000,
+          "reason": "TARGET",
+          "timePrecision": "M5_CLOSE_OBSERVATION_BOUND",
+          "grossPnl": 200.0,
+          "netPnl": 0.0,
+          "grossR": 2.0,
+          "netR": 0.0,
+          "r": 0.0
+        }
+      ],
+      "rejected": [],
+      "metrics": {
+        "closedEquity": 10000.0,
+        "markedEquity": 10000.0,
+        "knownPrefixCash": 10000.0,
+        "netProfit": 0.0,
+        "closedDrawdown": 100.0,
+        "closedDrawdownPct": 1.0,
+        "markedDrawdown": 0.0,
+        "markedDrawdownPct": 0.0
+      },
+      "equity": [
+        {
+          "time": 1751329800000,
+          "closed": 10000.0,
+          "marked": 10000.0
+        },
+        {
+          "time": 1751330100000,
+          "closed": 10000.0,
+          "marked": 10000.0
+        },
+        {
+          "time": 1751330400000,
+          "closed": 10000.0,
+          "marked": 10000.0
+        },
+        {
+          "time": 1751330700000,
+          "closed": 10000.0,
+          "marked": 10000.0
+        },
+        {
+          "time": 1751331000000,
+          "closed": 10000.0,
+          "marked": 10000.0
+        }
+      ],
+      "events": [
+        {
+          "type": "SIGNAL",
+          "id": "V1|1751330700000|1|0",
+          "time": 1751330700000
+        },
+        {
+          "type": "ENTRY",
+          "id": "V1|1751330700000|1|0",
+          "time": 1751330700000,
+          "price": 12.0
+        },
+        {
+          "type": "EXIT",
+          "time": 1751331000000,
+          "id": "V1|1751330700000|1|0",
+          "reason": "TARGET"
+        }
+      ],
+      "certified": true,
+      "halted": false,
+      "entryHalted": false,
+      "position": null,
+      "pending": null,
+      "signals": [
+        {
+          "id": "V1|1751330700000|1|0",
+          "strategyId": "V1",
+          "signalIndex": 8,
+          "signalCandleTime": 1751330400000,
+          "signalTime": 1751330700000,
+          "availableAt": 1751330700000,
+          "side": 1,
+          "stop": 4.0,
+          "rr": 2,
+          "entryType": "MARKET",
+          "referencePrice": 10.6,
+          "sweepPrice": 5.0,
+          "fvg": {
+            "low": 7.0,
+            "high": 9.0
+          },
+          "structure": 0
+        }
+      ]
+    }
+  }
+]

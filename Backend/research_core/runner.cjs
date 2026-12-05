@@ -8,9 +8,9 @@ process.stdin.on('end',async()=>{
   const request=JSON.parse(input);
   globalThis.self=globalThis;globalThis.window=globalThis;
   // Browser globals are retained for unchanged legacy signal extraction dependencies.
-  require('./research-execution.js');require('./historical-integrity.js');
+  require('./research-rational.js');require('./research-execution.js');require('./historical-integrity.js');
   require('./manual-replay-indicator.js');require('./integrity-backtest.js');
-  const registry=require('./research-strategies.js');
+  require('./research-strategies.js');const registry=require('./research-controlled.js');
   if(typeof registry.runRequest!=='function')throw Error('Canonical registry export missing');
   const result=await Promise.resolve(registry.runRequest(request));
   process.stdout.write(JSON.stringify(result));

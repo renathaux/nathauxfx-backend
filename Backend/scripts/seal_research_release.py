@@ -8,6 +8,9 @@ import argparse,hashlib,json,os,pathlib,re,stat
 def canonical(x):return json.dumps(x,sort_keys=True,separators=(',',':')).encode()
 def sha(x):return hashlib.sha256(x).hexdigest()
 ALLOWED_CHANGED={
+ 'Backend/services/research_runner.py',
+ 'Backend/research_core/runner.cjs','Backend/research_core/manifest.json',
+ 'Backend/research_core/research-execution.js',
  'Backend/closed_market_bootstrap.py','Backend/routes/settings.py',
  'Backend/services/customer_forex_guard.py','Backend/services/strategy_simulator.py',
  'Backend/routes/strategy_simulator.py',

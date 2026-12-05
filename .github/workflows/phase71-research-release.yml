@@ -1,0 +1,38 @@
+name: Phase71 controlled research-only release
+on:
+  push:
+    branches: [feat/controlled-research-readiness]
+    paths: ['Backend/**','.github/workflows/phase71-research-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build exact-base sealed research-only image
+        run: docker build --platform linux/amd64 --build-arg PACKAGING_COMMIT=${{ github.sha }} -f Backend/Dockerfile.phase71 -t ghcr.io/renathaux/nathauxfx-backend:phase71-${{ github.sha }} .
+      - name: Startup and fresh restart with no network and immutable root
+        run: |
+          for cycle in 1 2; do
+            docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=8m --memory=384m --memory-swap=384m --pids-limit=32 --entrypoint python ghcr.io/renathaux/nathauxfx-backend:phase71-${{ github.sha }} -B /opt/release-repair/check_research_only_startup.py > phase71-startup-$cycle.json
+          done
+      - name: Independent signal and execution known answers within existing runner limits
+        run: docker run --rm --network none --read-only --memory=256m --memory-swap=256m --pids-limit=64 --entrypoint python ghcr.io/renathaux/nathauxfx-backend:phase71-${{ github.sha }} -B /opt/research-release/check_controlled_research.py > phase71-independent.json
+      - name: Publish verified immutable candidate
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push ghcr.io/renathaux/nathauxfx-backend:phase71-${{ github.sha }}
+          docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/renathaux/nathauxfx-backend:phase71-${{ github.sha }} > phase71-image.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase71-research-release-evidence
+          path: |
+            phase71-startup-*.json
+            phase71-independent.json
+            phase71-image.txt

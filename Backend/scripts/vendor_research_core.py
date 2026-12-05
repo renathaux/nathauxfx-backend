@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-FILES = ('research-execution.js', 'historical-integrity.js', 'manual-replay-indicator.js',
+FILES = ('research-rational.js','research-eligibility.js','research-controlled.js','research-execution.js', 'historical-integrity.js', 'manual-replay-indicator.js',
          'integrity-backtest.js', 'research-strategies.js')
 
 

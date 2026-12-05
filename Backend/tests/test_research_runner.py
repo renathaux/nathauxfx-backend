@@ -22,6 +22,7 @@ def runner(tmp_path, monkeypatch):
       if(request.config.fail) throw Error('fixture failure');
       return {strategyId:request.strategyId,value:request.candles[0].close,quantity:request.config.quantity};
     };'''
+    sources['research-controlled.js'] = "module.exports=require('./research-strategies.js');"
     manifest = dict(sourceCommit='fixture-not-production', files={})
     for name, text in sources.items():
         (root / name).write_text(text)

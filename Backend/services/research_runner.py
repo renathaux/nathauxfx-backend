@@ -19,7 +19,7 @@ import time
 from datetime import datetime
 
 CORE_DIR = Path(__file__).resolve().parents[1] / 'research_core'
-SOURCE_FILES = ('research-execution.js', 'historical-integrity.js', 'manual-replay-indicator.js',
+SOURCE_FILES = ('research-rational.js','research-eligibility.js','research-controlled.js','research-execution.js', 'historical-integrity.js', 'manual-replay-indicator.js',
                 'integrity-backtest.js', 'research-strategies.js')
 NODE_BINARY = os.environ.get('RESEARCH_NODE_BINARY', 'node')
 MAX_REQUEST_BYTES = 1 * 1024 * 1024

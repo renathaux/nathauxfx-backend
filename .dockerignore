@@ -1,0 +1,12 @@
+.git
+**/.git
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+**/.venv*
+**/node_modules
+**/*.log
+**/.DS_Store
+**/.pytest_cache
+Backend/research_data/*.data
