@@ -112,3 +112,8 @@ def test_open_gap_across_full_tp1_reports_first_limit_exit():
     assert result["outcome"] == "TP1_FULL"
     assert result["exit_price"] == 110
     assert result["r"] == 1
+
+def test_historical_decoder_rejects_nonpositive_prices_after_rounding():
+    from services.ctrader_historical_decoder import decode_historical_trendbars
+    with pytest.raises(ValueError, match='PRICE'):
+        decode_historical_trendbars([dict(utcTimestampInMinutes=29000000,low=0,deltaOpen=0,deltaHigh=0,deltaClose=0)],digits=5)

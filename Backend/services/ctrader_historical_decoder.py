@@ -48,6 +48,8 @@ def decode_historical_trendbars(raw, *, digits):
             raise ValueError("INVALID_TRENDBAR_TIMESTAMP") from exc
         prices = [float((Decimal(low + delta) / Decimal(100000)).quantize(quantum, rounding=ROUND_HALF_UP))
                   for delta in (op, hi, 0, cl)]
+        if any(price <= 0 for price in prices):
+            raise ValueError("INVALID_TRENDBAR_PRICE")
         rows.append(dict(Datetime=timestamp, Open=prices[0], High=prices[1],
                          Low=prices[2], Close=prices[3], Volume=volume))
     return pd.DataFrame(rows, columns=["Datetime", "Open", "High", "Low", "Close", "Volume"]).set_index("Datetime").sort_index()
