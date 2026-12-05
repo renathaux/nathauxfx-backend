@@ -1,0 +1,17 @@
+FROM ghcr.io/renathaux/nathauxfx-backend@sha256:94f5f093107f382a5f68a7e66dfb8a396b6609a2377ff693abd7220e8f241224
+ARG PACKAGING_COMMIT
+USER 0:0
+COPY Backend/research_only_bootstrap.py /app/Backend/research_only_bootstrap.py
+COPY Backend/services/research_chart_reader.py /app/Backend/services/research_chart_reader.py
+COPY Backend/research_data /app/Backend/research_data
+COPY Backend/scripts/seal_research_release.py /opt/release-repair/seal.py
+COPY Backend/scripts/check_research_only_startup.py /opt/release-repair/check_research_only_startup.py
+RUN python -B /opt/release-repair/seal.py --root /app --anchor /opt/flowsignal-release/expectations.json --commit "$PACKAGING_COMMIT" --base sha256:94f5f093107f382a5f68a7e66dfb8a396b6609a2377ff693abd7220e8f241224 > /opt/release-repair/seal-result.json
+ENV NATHAUXFX_OPERATING_MODE=research-only
+ENV PYTHONPATH=/app/Backend
+ENV PYTHONDONTWRITEBYTECODE=1
+USER 501:1000
+RUN python -B -c 'from live_integrity.build_identity import capture; print(capture())'
+# Fixed research-only factory. No legacy startup entrypoint is selected by env.
+ENTRYPOINT []
+CMD ["sh", "-c", "exec python -B -m uvicorn research_only_bootstrap:create_app --factory --host 0.0.0.0 --port ${PORT:-8000}"]

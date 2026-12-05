@@ -13,6 +13,7 @@ ALLOWED_CHANGED={
  'Backend/routes/strategy_simulator.py',
 }
 ALLOWED_NEW={
+ 'Backend/research_only_bootstrap.py','Backend/services/research_chart_reader.py',
  'Backend/services/ctrader_historical_decoder.py','Backend/services/research_runner.py',
  'Backend/routes/research.py','Backend/services/chart_transport_errors.py',
 }
@@ -42,6 +43,9 @@ def seal(root,anchor,commit,base):
  # Canonical research modules/manifest are release inputs as well as Python code.
  for path in (root/'Backend/research_core').iterdir():
   if path.is_file()and path.suffix in{'.js','.cjs','.json'}:
+   rel=path.relative_to(root).as_posix();entries.setdefault(rel,{'path':rel,'mode':'100644'})
+ for path in (root/'Backend/research_data').glob('*'):
+  if path.is_file()and path.suffix in{'.data','.json'}:
    rel=path.relative_to(root).as_posix();entries.setdefault(rel,{'path':rel,'mode':'100644'})
  for rel,item in entries.items():
   b=(root/rel).read_bytes();item.update(size=len(b),sha256=sha(b));os.chmod(root/rel,0o555 if item['mode']=='100755'else 0o444)

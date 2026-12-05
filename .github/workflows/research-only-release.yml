@@ -1,0 +1,35 @@
+name: Research-only safety release
+on:
+  push:
+    branches: [fix/immutable-overlay-evidence]
+    paths: ['Backend/research_only_bootstrap.py', 'Backend/services/research_chart_reader.py', 'Backend/research_data/**', 'Backend/scripts/check_research_only_startup.py', 'Backend/scripts/seal_research_release.py', 'Backend/Dockerfile.research-only', '.github/workflows/research-only-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  verify-research-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build sealed research-only image
+        run: docker build --platform linux/amd64 --build-arg PACKAGING_COMMIT=${{ github.sha }} -f Backend/Dockerfile.research-only -t ghcr.io/renathaux/nathauxfx-backend:research-only-${{ github.sha }} .
+      - name: Test two startup cycles without networking or writable application files
+        run: docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=8m --memory=384m --memory-swap=384m --pids-limit=32 --entrypoint python ghcr.io/renathaux/nathauxfx-backend:research-only-${{ github.sha }} -B /opt/release-repair/check_research_only_startup.py > research-only-safety.json
+      - name: Verify a fresh process restart independently
+        run: docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=8m --memory=384m --memory-swap=384m --pids-limit=32 --entrypoint python ghcr.io/renathaux/nathauxfx-backend:research-only-${{ github.sha }} -B /opt/release-repair/check_research_only_startup.py > research-only-restart-safety.json
+      - name: Publish tested image without deploying
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push ghcr.io/renathaux/nathauxfx-backend:research-only-${{ github.sha }}
+          docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/renathaux/nathauxfx-backend:research-only-${{ github.sha }} > research-only-image.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: research-only-safety-release
+          path: |
+            research-only-safety.json
+            research-only-restart-safety.json
+            research-only-image.txt
