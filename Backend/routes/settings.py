@@ -7,6 +7,7 @@ from routes.user_auth import router as user_auth_router
 from routes.password_reset import router as password_reset_router
 from routes.strategy_studio import router as strategy_studio_router
 from routes.strategy_simulator import router as strategy_simulator_router
+from routes.research import router as research_router
 
 
 # Install before api.py imports the legacy strategy-settings functions. This
@@ -57,6 +58,7 @@ router.include_router(user_auth_router)
 router.include_router(password_reset_router)
 router.include_router(strategy_studio_router)
 router.include_router(strategy_simulator_router)
+router.include_router(research_router)
 
 
 def _strategy_synced_risk_settings(risk=None):

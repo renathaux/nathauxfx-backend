@@ -1,0 +1,21 @@
+# Runtime and application are immutable platform-specific digests.
+FROM docker.io/library/node@sha256:d20a7b8b4184bf74fe77499b5460a3d69e582bc733d50287e40c3fe791764851 AS node_runtime
+FROM ghcr.io/renathaux/nathauxfx-backend@sha256:c2a4aa4134a47bacca45f7f544563fd25ec5921110e095bc990d760396fb0047
+ARG RESEARCH_SOURCE_COMMIT=unknown
+LABEL org.opencontainers.image.revision=$RESEARCH_SOURCE_COMMIT
+USER 0:0
+COPY --from=node_runtime /usr/local/bin/node /opt/research-node/bin/node
+# Private libraries affect only the research child, never live Python libraries.
+COPY --from=node_runtime /usr/lib/x86_64-linux-gnu/libstdc++.so.6* /opt/research-node/lib/
+COPY --from=node_runtime /lib/x86_64-linux-gnu/libgcc_s.so.1 /opt/research-node/lib/libgcc_s.so.1
+COPY Backend/research_core /app/Backend/research_core
+COPY Backend/services/research_runner.py /app/Backend/services/research_runner.py
+COPY Backend/routes/research.py /app/Backend/routes/research.py
+COPY Backend/routes/settings.py /app/Backend/routes/settings.py
+COPY Backend/scripts/check_research_release.py /opt/research-release/check.py
+COPY Backend/tests/fixtures/research-bridge-parity.json /opt/research-release/bridge-parity.json
+RUN printf '#!/bin/sh\nexport LD_LIBRARY_PATH=/opt/research-node/lib\nexec /opt/research-node/bin/node "$@"\n' > /opt/research-node/node && chmod 755 /opt/research-node/node && chmod -R a+rX /opt/research-node /opt/research-release /app/Backend/research_core
+ENV RESEARCH_NODE_BINARY=/opt/research-node/node
+USER 501:1000
+RUN /opt/research-node/node --version && PYTHONPATH=/app/Backend python -B /opt/research-release/check.py
+# Original startup wrapper, command and working directory are inherited unchanged.

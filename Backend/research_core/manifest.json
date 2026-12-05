@@ -1,0 +1,10 @@
+{
+  "sourceCommit": "464524546ce79a86c7175f6e40a8f0d63f5a76e7",
+  "files": {
+    "research-execution.js": "fd19f61c002e4eaf1dccd08d8de8ee9d40b8274ccb8fa53890f5f6d923820252",
+    "historical-integrity.js": "eb0c6d70a3e98083b1101717164e039b763e7c4f90a1036161d1a11da798fe6e",
+    "manual-replay-indicator.js": "70ab095cf44298f086a2f91dba6cdc24325e5ce87120218649f7401b9ed0fafe",
+    "integrity-backtest.js": "b7729240d0b7dc7afb56ef84cb3013546ee04082e825c0b19ff88c4690a16c08",
+    "research-strategies.js": "c8aab5ba7fd3616f2cb6322875dd04532740a85dab1daad80e54ea36fd3c814c"
+  }
+}
