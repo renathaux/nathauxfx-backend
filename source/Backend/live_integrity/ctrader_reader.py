@@ -110,8 +110,20 @@ class Reader:
     def quote(self,record):
         self._request(2127,dict(symbolId=[record['symbol_id']],subscribeToSpotTimestamp=True))
         values = {}
+        # A quote is a bounded observation, not a long-poll.  Use the same
+        # short receive window as the broker metadata reader so a quiet/stale
+        # symbol cannot consume the entire recovery budget.
+        quote_deadline = min(self.deadline, time.monotonic() + 3)
         for _ in range(100):
-            event = self._receive()
+            if time.monotonic() >= quote_deadline:
+                break
+            try:
+                raw = self._socket.recv(timeout=min(0.5, quote_deadline - time.monotonic()))
+            except TimeoutError:
+                break
+            if len(raw) > 262144:
+                raise ValueError('BROKER_RESPONSE_TOO_LARGE')
+            event = json.loads(raw)
             if event.get('payloadType') != 2131:
                 continue
             p = event.get('payload',{})
