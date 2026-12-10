@@ -10399,24 +10399,27 @@ if (meta.live_account) {
     renderAutoTradeStatus();
   }
 
-  if (meta.live_prices) {
-    livePrices = meta.live_prices;
-  }
-
-  if (meta.live_price_health) {
-    marketDataSourceStatus = {
-      ...(marketDataSourceStatus || {}),
-      live_price_health: meta.live_price_health,
-      live_price_last_update: meta.live_price_last_update
-    };
-    renderMarketDataSourceStatus();
-  }
-
   renderLiveHistory();
   renderLiveActiveOrders(); 
   renderMobileOpenTradeCard();
 
   updateLiveToggleUI();
+}
+
+// Personal Edition panel snapshots intentionally omit the commercial
+// `live_account` envelope.  Apply their read-only quote metadata regardless
+// of that envelope so the main price is the fresh broker quote, not the last
+// historical candle close.
+if (meta.live_prices) {
+  livePrices = meta.live_prices;
+}
+if (meta.live_price_health) {
+  marketDataSourceStatus = {
+    ...(marketDataSourceStatus || {}),
+    live_price_health: meta.live_price_health,
+    live_price_last_update: meta.live_price_last_update
+  };
+  renderMarketDataSourceStatus();
 }
 
 const ctraderStatus = isAdminAccount()
