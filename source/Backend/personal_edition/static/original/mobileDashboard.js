@@ -1,7 +1,7 @@
 (() => {
   const BASE_URL = location.hostname === "127.0.0.1" || location.hostname === "localhost"
     ? "http://127.0.0.1:8001"
-    : "https://flowsignal-backend-3.onrender.com";
+    : location.origin;
 
   const state = { symbol: "EURUSD", timeframe: "5m", panel: null, performance: null, chart: null, series: null, loading: false };
   const $ = id => document.getElementById(id);

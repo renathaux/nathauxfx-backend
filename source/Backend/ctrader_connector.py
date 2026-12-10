@@ -1345,6 +1345,92 @@ def get_ctrader_live_price_status():
 def get_live_prices():
     return get_ctrader_live_price_status()
 
+
+def fetch_ctrader_spot_snapshot(timeout_seconds=2.5):
+    """Read one fresh EURUSD/XAUUSD spot snapshot for Personal Edition.
+
+    The commercial background stream is admission-bound.  Personal Edition
+    uses this bounded read-only subscription when that worker is unavailable;
+    it never submits orders or mutates broker state.
+    """
+    config = get_ctrader_config()
+    if not config:
+        return {"live_prices": {}, "live_price_health": "UNAVAILABLE", "source": "ctrader_spot_request"}
+    sock = None
+    try:
+        account_id = int(config["account_id"])
+        host, port = CTRADER_JSON_ENDPOINTS[config["env"]]
+        sock = open_ctrader_json_socket(host, port)
+        authorize_ctrader_socket(sock, config, account_id)
+        details = fetch_ctrader_symbol_details(sock, account_id)
+        subscribed = []
+        symbol_by_id = {}
+        for symbol in ("EURUSD", "XAUUSD"):
+            symbol_info = resolve_ctrader_symbol(details, symbol)
+            if symbol_info:
+                symbol_id = int(symbol_info["symbol_id"])
+                subscribed.append(symbol_id)
+                symbol_by_id[str(symbol_id)] = symbol
+        if not subscribed:
+            return {"live_prices": {}, "live_price_health": "UNAVAILABLE", "source": "ctrader_spot_request", "reason": "CTRADER_SYMBOLS_UNAVAILABLE"}
+        send_ctrader_request(
+            sock,
+            PAYLOAD_SUBSCRIBE_SPOTS_REQ,
+            {"ctidTraderAccountId": account_id, "symbolId": subscribed, "subscribeToSpotTimestamp": True},
+            PAYLOAD_SUBSCRIBE_SPOTS_RES,
+        )
+        sock.settimeout(max(0.25, float(timeout_seconds)))
+        deadline = time.monotonic() + max(0.25, float(timeout_seconds))
+        prices = {}
+        while time.monotonic() < deadline and len(prices) < len(symbol_by_id):
+            try:
+                incoming = websocket_recv_text(sock)
+            except (socket.timeout, TimeoutError):
+                break
+            if not incoming:
+                continue
+            data = json.loads(incoming)
+            if data.get("payloadType") != PAYLOAD_SPOT_EVENT:
+                continue
+            payload = data.get("payload") or {}
+            symbol = symbol_by_id.get(str(payload.get("symbolId")))
+            if not symbol:
+                continue
+            bid, ask = payload.get("bid"), payload.get("ask")
+            try:
+                bid_value, ask_value = float(bid), float(ask)
+            except (TypeError, ValueError):
+                continue
+            received_at = time.time()
+            prices[symbol] = {
+                "bid": bid_value,
+                "ask": ask_value,
+                "mid": (bid_value + ask_value) / 2.0,
+                "timestamp": received_at,
+                "server_timestamp": payload.get("timestamp"),
+                "account_id": str(account_id),
+                "account_scope": f"CTRADER:{str(config['env']).upper()}:{account_id}",
+            }
+        return {
+            "live_prices": prices,
+            "live_price_health": "OK" if prices else "UNAVAILABLE",
+            "live_price_last_update": max((p["timestamp"] for p in prices.values()), default=None),
+            "source": "ctrader_spot_request",
+        }
+    except Exception as exc:
+        return {
+            "live_prices": {},
+            "live_price_health": "UNAVAILABLE",
+            "source": "ctrader_spot_request",
+            "reason": describe_ctrader_error(exc),
+        }
+    finally:
+        try:
+            if sock is not None:
+                sock.close()
+        except Exception:
+            pass
+
 def get_timeframe_minutes(timeframe):
     normalized = str(timeframe or "").lower()
     period = CTRADER_TRENDBAR_PERIODS.get(normalized)

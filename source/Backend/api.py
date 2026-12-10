@@ -10267,11 +10267,7 @@ def ctrader_callback_debug(request: Request):
     error = request.query_params.get("error")
     error_description = request.query_params.get("error_description")
     code_present = bool(request.query_params.get("code"))
-    frontend_url = (
-        os.getenv("FLOW_SIGNAL_FRONTEND_URL")
-        or os.getenv("FRONTEND_URL")
-        or "http://127.0.0.1:5501"
-    ).rstrip("/")
+    frontend_url = get_frontend_origin(request)
     reason = None
 
     if error:
@@ -10295,12 +10291,33 @@ def ctrader_callback_debug(request: Request):
         "redirect_uri_source": redirect_debug.get("source"),
     }
 
-def get_frontend_redirect_url(status):
-    frontend_url = (
+def get_frontend_origin(request: Request | None = None):
+    """Resolve the browser origin without falling back to localhost in Render."""
+    configured = (
         os.getenv("FLOW_SIGNAL_FRONTEND_URL")
         or os.getenv("FRONTEND_URL")
-        or "http://127.0.0.1:5501"
-    ).rstrip("/")
+        or os.getenv("RENDER_EXTERNAL_URL")
+    )
+    if configured and not (
+        request is not None
+        and str(configured).startswith(("http://127.0.0.1", "http://localhost"))
+        and str(request.url.hostname or "").lower() not in {"127.0.0.1", "localhost"}
+    ):
+        return str(configured).rstrip("/")
+    if request is not None:
+        forwarded_proto = str(request.headers.get("x-forwarded-proto") or "").split(",")[0].strip()
+        forwarded_host = str(request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+        scheme = forwarded_proto or request.url.scheme
+        host = forwarded_host or request.headers.get("host") or request.url.netloc
+        if host:
+            return f"{scheme}://{host}".rstrip("/")
+    # This is only reachable for local callback diagnostics; deployed OAuth
+    # callbacks always have a request origin or RENDER_EXTERNAL_URL.
+    return "http://127.0.0.1:5501"
+
+
+def get_frontend_redirect_url(status, request: Request | None = None):
+    frontend_url = get_frontend_origin(request)
     redirect_url = f"{frontend_url}/app?brokerAccounts=1&ctrader={status}"
 
     print("CTRADER_CALLBACK_FRONTEND_REDIRECT =", {
@@ -10388,7 +10405,7 @@ def ctrader_oauth_callback(request: Request):
 
     if error:
         reason = error_description or error
-        redirect_url = get_frontend_redirect_url("error")
+        redirect_url = get_frontend_redirect_url("error", request)
         print("CTRADER_CALLBACK_ERROR_DEBUG =", {
             "reason": reason,
             "query": dict(request.query_params),
@@ -10410,7 +10427,7 @@ def ctrader_oauth_callback(request: Request):
 
     if not code:
         reason = "Missing cTrader authorization code"
-        redirect_url = get_frontend_redirect_url("error")
+        redirect_url = get_frontend_redirect_url("error", request)
         print("CTRADER_CALLBACK_ERROR_DEBUG =", {
             "reason": reason,
             "query": dict(request.query_params),
@@ -10479,7 +10496,7 @@ def ctrader_oauth_callback(request: Request):
         })
 
     status = "connected" if oauth_result.get("ok") else "error"
-    redirect_url = get_frontend_redirect_url(status)
+    redirect_url = get_frontend_redirect_url(status, request)
 
     return HTMLResponse(
         f"""

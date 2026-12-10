@@ -1,7 +1,7 @@
 (() => {
   const BASE_URL = location.hostname === "127.0.0.1" || location.hostname === "localhost"
     ? "http://127.0.0.1:8001"
-    : "https://flowsignal-backend-3.onrender.com";
+    : location.origin;
   const PANEL_CACHE_KEY = "flowsignal_mobile_panel_cache_v1";
   const OWNER_TOKEN_KEY = "flowsignal_session_token";
   const $ = id => document.getElementById(id);

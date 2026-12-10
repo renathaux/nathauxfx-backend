@@ -3,7 +3,7 @@
 
   const BASE_URL = location.hostname === '127.0.0.1' || location.hostname === 'localhost'
     ? 'http://127.0.0.1:8001'
-    : 'https://flowsignal-backend-3.onrender.com';
+    : location.origin;
   const $ = id => document.getElementById(id);
   const DASHBOARD_PREFS_KEY = 'flowsignal_dashboard_preferences';
   const RISK_PREFS_KEY = 'flowsignal_risk_preferences';

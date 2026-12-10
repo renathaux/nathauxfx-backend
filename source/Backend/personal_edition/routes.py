@@ -15,6 +15,21 @@ from services import active_strategy_config_service as active
 router = APIRouter(tags=["personal-edition"])
 
 
+@router.get("/fundamentals/insight")
+def personal_fundamental_insight(request: Request, symbol: str = "EURUSD", refresh: bool = False):
+    """Owner-readable fundamental insight retained from the original app."""
+    require_owner(request)
+    from routes.fundamentals import fundamental_insight
+    return fundamental_insight(symbol=symbol, refresh=refresh)
+
+
+@router.get("/fundamentals/health")
+def personal_fundamental_health(request: Request):
+    require_owner(request)
+    from routes.fundamentals import fundamental_health
+    return fundamental_health()
+
+
 @router.get("/personal/health")
 def personal_health():
     return {"ok": True, "personal_edition": True, "version": "38.5.0"}
@@ -116,6 +131,9 @@ def personal_live_prices():
     try:
         import api
         connector_result = api.get_live_prices()
+        if not (connector_result.get("live_prices") if isinstance(connector_result, dict) else None):
+            from ctrader_connector import fetch_ctrader_spot_snapshot
+            connector_result = fetch_ctrader_spot_snapshot()
         if isinstance(connector_result, dict):
             result = connector_result
     except Exception:
@@ -229,10 +247,7 @@ def personal_chart_candle_history(
     days: int = Query(default=62, ge=1, le=62),
     end: datetime | None = Query(default=None),
 ):
-    """Bounded closed-candle view through the fixed personal broker reader."""
-    runtime = _personal_recovery_runtime()
-    if runtime is None:
-        raise HTTPException(status_code=503, detail="PERSONAL_RECOVERY_V1_NOT_READY")
+    """Bounded closed-candle view for the currently selected owner account."""
     normalized_symbol = str(symbol or "").strip().upper().replace("/", "")
     normalized_timeframe = str(timeframe or "").strip().lower()
     if normalized_symbol not in {"EURUSD", "XAUUSD"}:
@@ -245,7 +260,13 @@ def personal_chart_candle_history(
     end_utc = min(end_utc, now)
     start_utc = end_utc - timedelta(days=days)
     try:
-        frame = runtime.historical_candles(normalized_symbol, normalized_timeframe, start_utc, end_utc)
+        # Use the same selected-account cTrader reader as the account panel.
+        # Personal Recovery still gates execution separately; chart reads do
+        # not depend on a single recovery scope or commercial checkpoint.
+        from ctrader_connector import fetch_ctrader_historical_candles
+        frame = fetch_ctrader_historical_candles(
+            normalized_symbol, normalized_timeframe, start_utc, end_utc
+        )
     except Exception as exc:
         code = getattr(exc, "code", None) or "RECOVERY_BROKER_READ_FAILED"
         raise HTTPException(status_code=503, detail=code) from None
