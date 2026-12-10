@@ -398,8 +398,18 @@ def personal_select_account(payload: dict, request: Request):
     try:
         api.LIVE_AUTO_TRADE_ENABLED["enabled"] = False
         api.save_auto_trade_state(updated_by="personal_owner", request_source="personal_account_switch", reason="account_switched")
+        api.LIVE_ACCOUNT_STATE.update({
+            "account_id": result.get("account_id"),
+            "active_account_id": result.get("account_id"),
+            "mode": result.get("env") or "demo",
+            "execution_ready": False,
+            "connected": True,
+        })
     except Exception:
         pass
+    runtime = _personal_recovery_runtime()
+    if runtime is not None:
+        runtime.revoke_entries(reason="PERSONAL_ACCOUNT_SWITCHED_REAUTH_REQUIRED")
     return {"ok": True, "personal_edition": True, "source": "personal_account_registry", **result, "auto_enabled": False}
 
 
@@ -642,7 +652,14 @@ def personal_live_auto(payload: dict, request: Request):
     require_owner(request, csrf=True)
     if bool(payload.get("enabled")):
         runtime = _personal_recovery_runtime()
-        if runtime is None or not runtime.can_execute:
+        selected_id = None
+        try:
+            from ctrader_connector import get_active_ctrader_account_id
+            selected_id = str(get_active_ctrader_account_id() or "")
+        except Exception:
+            selected_id = ""
+        recovery_id = str((runtime.result().account or {}).get("account_id") or "") if runtime else ""
+        if runtime is None or recovery_id != selected_id or not runtime.can_execute:
             raise HTTPException(status_code=423, detail="PERSONAL_RECOVERY_AUTHORIZATION_REQUIRED")
         if payload.get("owner_authorized") is not True:
             raise HTTPException(status_code=423, detail="PERSONAL_OWNER_AUTHORIZATION_REQUIRED")
