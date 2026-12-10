@@ -4,7 +4,7 @@ import os
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Query
 from pydantic import BaseModel
 
 from personal_edition.auth import require_owner
@@ -150,8 +150,14 @@ def personal_panel_data():
         plan.setdefault("market_condition", "DISPLAY_ONLY")
     try:
         from services.indicator_candle_display_reader import load_closed_indicator_candles
+        recovery = _personal_recovery_snapshot()
+        account = recovery.get("account") or {}
+        account_id = account.get("account_id")
+        environment = str(account.get("environment") or "demo").upper()
+        stream_scope = f"CTRADER:{environment}:{account_id}" if account_id else None
         frames = load_closed_indicator_candles(
-            ["EURUSD", "XAUUSD"], ["5m", "15m", "1h"], limit=500
+            ["EURUSD", "XAUUSD"], ["5m", "15m", "1h"], limit=500,
+            stream_scope=stream_scope,
         )
         candles = {}
         for symbol, symbol_frames in (frames or {}).items():
@@ -179,6 +185,46 @@ def personal_panel_data():
         "quote_health": quote_result.get("live_price_health"),
     }
     return data
+
+
+@router.get("/chart/live-ticks")
+def personal_chart_live_ticks():
+    """Display-only chart quote snapshot owned by Personal Recovery V1."""
+    result = personal_live_prices()
+    return {
+        "ok": True,
+        "source": result.get("source", "personal_recovery_v1"),
+        "live_prices": result.get("live_prices", {}),
+        "live_price_health": result.get("live_price_health"),
+        "live_price_last_update": result.get("live_price_last_update"),
+        "read_only": True,
+        "stream_started": False,
+    }
+
+
+@router.get("/chart/candles-history")
+def personal_chart_candle_history(
+    request: Request,
+    symbol: str = Query(...),
+    timeframe: str = Query(...),
+    days: int = Query(default=62, ge=1, le=62),
+    end: datetime | None = Query(default=None),
+):
+    """Bounded closed-candle view with no strategy or execution side effects."""
+    from routes.ctrader import chart_candle_history as _legacy_history
+    return _legacy_history(request, symbol=symbol, timeframe=timeframe, days=days, end=end)
+
+
+@router.get("/chart/candles-window", include_in_schema=False)
+def personal_chart_candle_window(
+    symbol: str = Query(...),
+    timeframe: str = Query(default="1m"),
+    start: datetime = Query(...),
+    end: datetime = Query(...),
+):
+    """Tightly bounded observation-only candle window."""
+    from routes.ctrader import chart_candle_window as _legacy_window
+    return _legacy_window(symbol=symbol, timeframe=timeframe, start=start, end=end)
 
 
 def _personal_recovery_runtime():

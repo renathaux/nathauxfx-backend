@@ -357,7 +357,10 @@ class ReadAdapters:
         except RecoveryError:
             raise
         except Exception as exc:
-            print('PERSONAL_QUOTES_READ_FAILED =', {'error_type': type(exc).__name__})
+            safe_reason = str(exc) if str(exc).startswith('BROKER_') else type(exc).__name__
+            print('PERSONAL_QUOTES_READ_FAILED =', {
+                'error_type': type(exc).__name__, 'reason': safe_reason,
+            })
             raise RecoveryError('RECOVERY_BROKER_READ_FAILED') from None
 
     def submissions(self,scope,claimed_at):
