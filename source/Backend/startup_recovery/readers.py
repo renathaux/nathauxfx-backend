@@ -128,7 +128,8 @@ def normalize_position(raw, symbols):
 
 class BrokerReader(Reader):
     _responses = {2100:2101, 2102:2103, 2112:2113, 2114:2115, 2116:2117,
-                  2121:2122, 2124:2125, 2133:2134, 2137:2138, 2187:2188}
+                  2121:2122, 2124:2125, 2127:2128, 2133:2134,
+                  2137:2138, 2187:2188}
 
     def _receive(self):
         raw = self._socket.recv(timeout=min(2, self.remaining()))
