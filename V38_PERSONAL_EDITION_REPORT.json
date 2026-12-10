@@ -2,6 +2,7 @@
   "version": "38.0.0",
   "branch": "codex/v38-personal-edition",
   "base_commit": "648d3463b62f03ab9d2212c902c2181f3fda0758",
+  "implementation_commit": "f4ba77c",
   "status": "ISOLATED_IMPLEMENTATION_ONLY",
   "production_mutations": false,
   "live_auto": "OFF",
@@ -42,6 +43,7 @@
     "isolated_event_count": 5690,
     "isolated_oauth_count": 1,
     "route_allowlist_checked": true,
+    "comparison_html_sha256": "5189c1b342fe54daaac9dbc82b93197310da0bd2edc42c8917dcb307aad5ebb3",
     "cold_process_peak_rss_bytes": {
       "legacy": 173572096,
       "personal": 175456256,
