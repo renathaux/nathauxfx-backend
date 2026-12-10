@@ -127,7 +127,8 @@ class Reader:
             if event.get('payloadType') != 2131:
                 continue
             p = event.get('payload',{})
-            if str(p.get('ctidTraderAccountId')) != self.account or p.get('symbolId') != record['symbol_id']:
+            if (str(p.get('ctidTraderAccountId')) != self.account
+                    or str(p.get('symbolId')) != str(record['symbol_id'])):
                 raise ValueError('BROKER_QUOTE_IDENTITY_MISMATCH')
             if 'timestamp' not in p:
                 raise ValueError('BROKER_QUOTE_TIMESTAMP_UNAVAILABLE')
