@@ -25,7 +25,6 @@ def load_db_archive(symbol: str, timeframe: str, start: datetime, end: datetime,
     """Read a bounded admitted archive slice from Neon; never fills gaps."""
     symbol = normalize_symbol(symbol)
     timeframe = normalize_timeframe(timeframe)
-    query_timeframe = "5m" if timeframe != "5m" else timeframe
     sql = text(
         """
         SELECT candle_timestamp, open_price, high_price, low_price, close_price,
@@ -36,11 +35,22 @@ def load_db_archive(symbol: str, timeframe: str, start: datetime, end: datetime,
         ORDER BY candle_timestamp
         """
     )
-    with session_factory() as session:
-        rows = session.execute(
+    def fetch_rows(session, query_timeframe):
+        return session.execute(
             sql,
             {"symbol": symbol, "timeframe": query_timeframe, "start_ts": start, "end_ts": end},
         ).mappings().all()
+
+    with session_factory() as session:
+        # Materialized verified M15/H1 rows are preferred for normal reads.
+        # The M5 fallback keeps the table forward-compatible if a future
+        # archive stores only canonical M5 and derives higher timeframes.
+        rows = fetch_rows(session, timeframe)
+        if not rows and timeframe != "5m":
+            rows = fetch_rows(session, "5m")
+            query_timeframe = "5m"
+        else:
+            query_timeframe = timeframe
     if not rows:
         return _empty_frame()
     frame = pd.DataFrame(
@@ -54,7 +64,7 @@ def load_db_archive(symbol: str, timeframe: str, start: datetime, end: datetime,
         index=pd.to_datetime([row["candle_timestamp"] for row in rows], utc=True),
     )
     frame.index.name = "Datetime"
-    if timeframe == "5m":
+    if timeframe == "5m" or query_timeframe == timeframe:
         return frame
     derived, _ = derive_from_m5(frame, timeframe)
     return derived
@@ -69,12 +79,17 @@ def db_archive_coverage(symbol: str, timeframe: str, *, session_factory=SessionL
         SELECT count(*) AS rows, min(candle_timestamp) AS first_ts,
                max(candle_timestamp) AS last_ts
         FROM research_archive_candles_v389
-        WHERE symbol = :symbol AND timeframe = '5m'
+        WHERE symbol = :symbol AND timeframe = :timeframe
         """
     )
     with session_factory() as session:
-        row = session.execute(sql, {"symbol": symbol}).mappings().one()
-    if timeframe == "5m":
+        row = session.execute(sql, {"symbol": symbol, "timeframe": timeframe}).mappings().one()
+        if not row["rows"] and timeframe != "5m":
+            row = session.execute(sql, {"symbol": symbol, "timeframe": "5m"}).mappings().one()
+            source_timeframe = "5m"
+        else:
+            source_timeframe = timeframe
+    if timeframe == "5m" or source_timeframe == timeframe:
         return {
             "rows": int(row["rows"] or 0),
             "first": row["first_ts"].isoformat() if row["first_ts"] else None,
