@@ -5264,6 +5264,7 @@ function formatCandleAgeDebug(value) {
 // readable at every scale instead of showing a growing, ambiguous raw number
 // (for example "Cache age: 171.39s" after a few minutes).
 function formatCacheAgeDebug(value) {
+  if (value === null || value === undefined || String(value).trim() === "") return "--";
   const seconds = Number(value);
   if (!Number.isFinite(seconds) || seconds < 0) return "--";
   const wholeSeconds = Math.floor(seconds);
