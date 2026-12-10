@@ -379,6 +379,10 @@
     logoutUser();
   },true);
 
+  // Personal Edition has one owner login; the old commercial build exposed a
+  // separate owner-access helper that no longer exists. Keep the public API
+  // compatible by routing that call to the same owner login screen.
+  const openOwnerAccess = () => openAccount('login');
   window.FlowSignalAuth={
     get user(){return sessionUser;},get csrf(){return csrfToken;},get sessionToken(){return userSessionToken();},
     currentUserId(){return sessionUser?.id||'';},session,

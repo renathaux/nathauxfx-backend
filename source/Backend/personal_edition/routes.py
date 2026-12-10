@@ -30,6 +30,57 @@ def personal_fundamental_health(request: Request):
     return fundamental_health()
 
 
+@router.get("/settings/news-trading-mode")
+def personal_news_trading_mode(request: Request):
+    """Read the durable news-mode setting without commercial account sync."""
+    require_owner(request)
+    from services.news_mode_service import get_effective_mode
+    setting = get_effective_mode()
+    from ctrader_connector import load_ctrader_account_settings
+    selected = load_ctrader_account_settings()
+    return {
+        **setting,
+        "active_account": selected.get("active_account_id"),
+        "broker_environment": selected.get("active_account_env"),
+        "allow_live_news_trading": False,
+        "personal_edition": True,
+    }
+
+
+@router.put("/settings/news-trading-mode")
+def personal_news_trading_mode_update(payload: dict, request: Request):
+    require_owner(request, csrf=True)
+    from services.news_mode_service import InvalidNewsTradingMode, normalize_mode, save_mode
+    try:
+        mode = normalize_mode(payload.get("mode"))
+        setting = save_mode(mode, updated_by="personal_edition_owner")
+    except InvalidNewsTradingMode as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {**setting, "allow_live_news_trading": False, "personal_edition": True}
+
+
+@router.get("/shadow/v2/summary")
+def personal_shadow_summary(request: Request, symbol: str = "EURUSD"):
+    require_owner(request)
+    # V2 Shadow is not part of the single-strategy Personal Edition. Return a
+    # truthful capability response so the preserved UI does not mistake a 404
+    # for a broken backend or invent signal values.
+    return {
+        "ok": True,
+        "available": False,
+        "symbol": str(symbol or "EURUSD").upper(),
+        "reason": "V2_SHADOW_NOT_AVAILABLE_IN_PERSONAL_EDITION",
+        "personal_edition": True,
+    }
+
+
+@router.get("/chart/smc-structure")
+def personal_chart_smc_structure(request: Request, symbol: str = "EURUSD", timeframe: str = "15m", limit: int = Query(default=250, ge=50, le=500)):
+    require_owner(request)
+    from routes.ctrader import chart_smc_structure
+    return chart_smc_structure(symbol=symbol, timeframe=timeframe, limit=limit)
+
+
 @router.get("/personal/health")
 def personal_health():
     return {"ok": True, "personal_edition": True, "version": "38.5.0"}

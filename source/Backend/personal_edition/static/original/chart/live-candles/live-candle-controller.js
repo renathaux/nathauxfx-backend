@@ -132,20 +132,30 @@
     const library = window.LightweightCharts;
     if (!library || typeof library.createChart !== "function") return false;
     const originalCreateChart = library.createChart.bind(library);
-    library.createChart = function (...args) {
-      const chart = originalCreateChart(...args);
-      if (chart && typeof chart.addCandlestickSeries === "function") {
-        const originalAddCandlestickSeries = chart.addCandlestickSeries.bind(chart);
-        chart.addCandlestickSeries = function (...seriesArgs) {
-          const series = originalAddCandlestickSeries(...seriesArgs);
-          attachSeries(series);
-          return series;
-        };
-      }
-      return chart;
-    };
-    state.libraryHooked = true;
-    return true;
+    try {
+      // Some recent Lightweight Charts builds expose a frozen namespace.
+      // Assignment then throws and aborts the entire dashboard chart boot.
+      library.createChart = function (...args) {
+        const chart = originalCreateChart(...args);
+        if (chart && typeof chart.addCandlestickSeries === "function") {
+          const originalAddCandlestickSeries = chart.addCandlestickSeries.bind(chart);
+          chart.addCandlestickSeries = function (...seriesArgs) {
+            const series = originalAddCandlestickSeries(...seriesArgs);
+            attachSeries(series);
+            return series;
+          };
+        }
+        return chart;
+      };
+      state.libraryHooked = true;
+      return true;
+    } catch (error) {
+      // The main chart initializer mounts the series explicitly below, so a
+      // read-only/frozen library is not a fatal live-candle error.
+      state.libraryHooked = false;
+      console.warn("Lightweight Charts namespace is not patchable; using explicit series mount");
+      return false;
+    }
   }
 
   const api = {

@@ -12088,6 +12088,19 @@ function initChart() {
   }
 });
 
+  // Lightweight Charts can expose a frozen namespace, which prevents the
+  // live-candle helper from monkey-patching createChart. Mount the concrete
+  // series explicitly so live updates still work in that supported case.
+  try {
+    window.FlowSignalLiveCandles?.mount?.({
+      candleSeries,
+      symbol: currentChartSymbol,
+      timeframe: currentChartTimeframe,
+    });
+  } catch (error) {
+    console.warn("Live candle series mount unavailable");
+  }
+
   try {
     chart.timeScale().subscribeVisibleLogicalRangeChange(
       scheduleTradeLevelReposition
