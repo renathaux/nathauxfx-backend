@@ -324,6 +324,7 @@ def personal_chart_candle_history(
     end_utc = end.astimezone(timezone.utc) if end is not None and end.tzinfo else (end.replace(tzinfo=timezone.utc) if end is not None else now)
     end_utc = min(end_utc, now)
     start_utc = end_utc - timedelta(days=days)
+    source = "ctrader"
     try:
         # Use the same selected-account cTrader reader as the account panel.
         # Personal Recovery still gates execution separately; chart reads do
@@ -333,8 +334,30 @@ def personal_chart_candle_history(
             normalized_symbol, normalized_timeframe, start_utc, end_utc
         )
     except Exception as exc:
-        code = getattr(exc, "code", None) or "RECOVERY_BROKER_READ_FAILED"
-        raise HTTPException(status_code=503, detail=code) from None
+        # A broker history request can transiently fail or be limited by the
+        # provider's bounded trendbar window.  The personal runtime already
+        # maintains an admitted, closed-candle stream for the selected account;
+        # use that real persisted stream as a clearly labelled read-only
+        # fallback instead of returning an empty chart.  Never synthesize or
+        # bridge candles: if the stream has no rows, retain the 503.
+        try:
+            from services.indicator_candle_display_reader import load_closed_indicator_candles
+            recovery = _personal_recovery_snapshot()
+            account = recovery.get("account") or {}
+            account_id = account.get("account_id")
+            environment = str(account.get("environment") or "demo").upper()
+            stream_scope = f"CTRADER:{environment}:{account_id}" if account_id else None
+            frames = load_closed_indicator_candles(
+                [normalized_symbol], [normalized_timeframe], limit=500,
+                stream_scope=stream_scope,
+            )
+            frame = (frames.get(normalized_symbol) or {}).get(normalized_timeframe)
+            if frame is None or frame.empty:
+                raise ValueError("no persisted closed candles")
+            source = "indicator_stream_cache"
+        except Exception:
+            code = getattr(exc, "code", None) or "RECOVERY_BROKER_READ_FAILED"
+            raise HTTPException(status_code=503, detail=code) from None
     candles = []
     for stamp, row in frame.iterrows():
         stamp = stamp.to_pydatetime() if hasattr(stamp, "to_pydatetime") else stamp
@@ -355,6 +378,8 @@ def personal_chart_candle_history(
         "start_utc": start_utc.isoformat().replace("+00:00", "Z"),
         "end_utc": end_utc.isoformat().replace("+00:00", "Z"),
         "closed_only": True, "read_only": True, "count": len(candles),
+        "source": source,
+        "fallback": source != "ctrader",
         "candles": candles,
     }
 

@@ -5421,7 +5421,12 @@ function updateCard(symbol, data) {
   const entryTiming = String(data.entry_timing || "NEUTRAL").trim().toUpperCase();
   const marketClosed = Boolean(data.market_closed);
 
-  const noData = marketCondition === "UNKNOWN" && buyPct === 0 && sellPct === 0 && confidence === 0;
+  // Personal read-only snapshots intentionally publish an explicit WAIT
+  // decision while no confirmed setup is present.  Do not relabel that
+  // authoritative state as NO DATA merely because its bias scores are zero.
+  const explicitWait = [data.signal, data.signal_text, data.strategy_decision]
+    .some((value) => String(value || "").trim().toUpperCase() === "WAIT");
+  const noData = !explicitWait && marketCondition === "UNKNOWN" && buyPct === 0 && sellPct === 0 && confidence === 0;
 
   if (marketClosed) {
     signal = "WAIT";
