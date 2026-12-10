@@ -451,7 +451,10 @@ def install(app, api_module, *, enabled: bool | None = None):
                     "entry_authorized": False,
                 }
                 api_module._personal_recovery_runtime = None
-                print("PERSONAL_RECOVERY_V1_STARTUP_FAILED =", {"error_type": type(exc).__name__})
+                print("PERSONAL_RECOVERY_V1_STARTUP_FAILED =", {
+                    "error_type": type(exc).__name__,
+                    "reason": getattr(exc, "code", None) or str(exc)[:80],
+                })
         startup._personal_recovery_v1 = True
         app.router.on_startup.append(startup)
     api_module._PERSONAL_RECOVERY_V1_INSTALLED = True
