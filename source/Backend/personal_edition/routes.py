@@ -33,7 +33,32 @@ def personal_strategy_lab_replay(payload: dict, request: Request):
             raise ValueError("timezone is required")
         if end is not None and end <= start:
             raise ValueError("end must be after start")
-        result = run_replay(symbol, strategy, start, end)
+        history_source = "indicator_candle_store"
+        try:
+            result = run_replay(symbol, strategy, start, end)
+        except ValueError as exc:
+            # Strategy Lab historically reads the immutable IndicatorCandle
+            # table.  Personal Edition chart history can be supplied directly
+            # by the selected cTrader account, so use that same closed-candle
+            # source when the legacy store has no rows for the requested
+            # window.  This remains read-only and fail-closed: no candles are
+            # synthesized, bridged, or inferred.
+            if "historical EURUSD" not in str(exc):
+                raise
+            from ctrader_connector import fetch_ctrader_historical_candles
+            frame15 = fetch_ctrader_historical_candles(
+                symbol, "15m", start, end
+            )
+            frame5 = fetch_ctrader_historical_candles(
+                symbol, "5m", start, end
+            )
+            if frame15 is None or frame5 is None or frame15.empty or frame5.empty:
+                raise
+            result = run_replay(
+                symbol, strategy, start, end, frames=(frame15, frame5)
+            )
+            history_source = "ctrader_closed_candles_fallback"
+        result["history_source"] = history_source
         return {"ok": True, "personal_edition": True, **result}
     except KeyError as exc:
         raise HTTPException(status_code=422, detail=f"missing field: {exc.args[0]}") from exc
