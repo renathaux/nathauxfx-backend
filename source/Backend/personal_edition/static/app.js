@@ -26,8 +26,11 @@
   };
   const refresh = async () => {
     const status = await json('/personal/status');
+    const recovery = await json('/personal/recovery-status');
     $('strategy-version').textContent = `${status.strategy.version} · ${status.strategy.profile || ''}`;
     $('strategy-hash').textContent = status.strategy.source_hash;
+    $('recovery-state').textContent = recovery.status || 'READ-ONLY';
+    $('recovery-reason').textContent = recovery.reason || (recovery.receipt_hash ? `receipt ${recovery.receipt_hash.slice(0, 12)}…` : 'execution disabled');
     $('paper-state').textContent = status.paper_auto_enabled ? 'ON' : 'OFF';
     $('live-state').textContent = status.live_auto_enabled ? 'ON' : 'OFF';
     $('status').textContent = JSON.stringify(status, null, 2);

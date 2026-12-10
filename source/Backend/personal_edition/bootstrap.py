@@ -28,6 +28,7 @@ _ALLOWED_EXACT = {
     "/live-prices", "/auto-trade-status", "/settings/auto-trade-state",
     "/auth/login", "/auth/session", "/auth/logout", "/auth/me", "/auth/change-password",
     "/personal/health", "/personal/status", "/personal/strategy",
+    "/personal/recovery-status", "/personal/recovery-authorize",
     "/personal/performance", "/personal/backtest",
     "/personal/manual-order", "/personal/close-trade", "/personal/modify-trade",
     "/personal/paper-auto", "/personal/live-auto",
@@ -61,6 +62,18 @@ def create_app() -> FastAPI:
     if _app is not None:
         return _app
     app = create_legacy_app()
+    # The personal composition never runs the commercial cutover startup.
+    # The legacy source remains available for rollback, while this runtime
+    # installs personal-recovery-v1 only when explicitly enabled for staging.
+    app.router.on_startup = [
+        handler for handler in app.router.on_startup
+        if not getattr(handler, "_recovery_startup", False)
+    ]
+    import closed_market_bootstrap as _closed_market_bootstrap
+    from personal_edition.recovery_v1 import install as install_personal_recovery
+    api_module = getattr(_closed_market_bootstrap, "api", None)
+    if api_module is not None:
+        install_personal_recovery(app, api_module)
     # Remove the legacy multi-user auth handlers before installing the owner-
     # only handlers.  Keeping both would make route order decide which login
     # policy wins, which is unsafe and difficult to audit.

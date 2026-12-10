@@ -80,6 +80,8 @@ def test_personal_bootstrap_prunes_legacy_surface(monkeypatch):
     assert "/strategies" not in paths
     assert paths.count("/auth/login") == 1
     assert "/personal/health" in paths
+    assert "/personal/recovery-status" in paths
+    assert "/personal/recovery-authorize" in paths
     assert "/personal/manual-order" in paths
     assert "/personal/live-auto" in paths
     assert "/live-auto-toggle" not in paths

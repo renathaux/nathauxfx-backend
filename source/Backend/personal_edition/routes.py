@@ -20,6 +20,46 @@ def personal_health():
     return {"ok": True, "personal_edition": True, "version": "38.2.0"}
 
 
+def _personal_recovery_runtime():
+    import api
+    return getattr(api, "_personal_recovery_runtime", None)
+
+
+@router.get("/personal/recovery-status")
+def personal_recovery_status(request: Request):
+    require_owner(request)
+    runtime = _personal_recovery_runtime()
+    if runtime is None:
+        return {
+            "ok": True, "mode": "personal-recovery-v1", "status": "DISABLED",
+            "reason": "PERSONAL_RECOVERY_V1_DISABLED", "entry_authorized": False,
+            "live_auto_enabled": False, "paper_auto_enabled": False,
+        }
+    outcome = runtime.result()
+    return {
+        "ok": True, "mode": "personal-recovery-v1", "status": outcome.status,
+        "reason": outcome.reason, "receipt_hash": outcome.receipt_hash,
+        "entry_authorized": outcome.entry_authorized,
+        "live_auto_enabled": False, "paper_auto_enabled": False,
+        "account": outcome.account,
+    }
+
+
+@router.post("/personal/recovery-authorize")
+def personal_recovery_authorize(request: Request):
+    require_owner(request, csrf=True)
+    runtime = _personal_recovery_runtime()
+    if runtime is None:
+        raise HTTPException(status_code=423, detail="PERSONAL_RECOVERY_V1_DISABLED")
+    try:
+        runtime.authorize_entries(owner_authorized=True)
+    except Exception as exc:
+        detail = getattr(exc, "code", "RECOVERY_NOT_READY")
+        raise HTTPException(status_code=423, detail=detail) from exc
+    return {"ok": True, "entry_authorized": True, "live_auto_enabled": False,
+            "paper_auto_enabled": False}
+
+
 @router.get("/personal/status")
 def personal_status(request: Request):
     require_owner(request)
@@ -91,6 +131,10 @@ def personal_modify_trade(payload: dict, request: Request):
 @router.post("/personal/paper-auto")
 def personal_paper_auto(payload: dict, request: Request):
     require_owner(request, csrf=True)
+    if bool(payload.get("enabled")):
+        runtime = _personal_recovery_runtime()
+        if runtime is None or not runtime.can_execute:
+            raise HTTPException(status_code=423, detail="PERSONAL_RECOVERY_AUTHORIZATION_REQUIRED")
     import api
     return api.paper_auto_toggle(dict(payload))
 
@@ -98,6 +142,10 @@ def personal_paper_auto(payload: dict, request: Request):
 @router.post("/personal/live-auto")
 def personal_live_auto(payload: dict, request: Request):
     require_owner(request, csrf=True)
+    if bool(payload.get("enabled")):
+        runtime = _personal_recovery_runtime()
+        if runtime is None or not runtime.can_execute:
+            raise HTTPException(status_code=423, detail="PERSONAL_RECOVERY_AUTHORIZATION_REQUIRED")
     import api
     return api.live_auto_toggle(dict(payload))
 

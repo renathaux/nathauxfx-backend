@@ -1,0 +1,59 @@
+{
+  "version": "38.4.0",
+  "status": "IMPLEMENTED_LOCALLY_STAGING_READY_NOT_DEPLOYED",
+  "branch": "codex/v38.1-lightweight",
+  "production_mutations": false,
+  "live_auto": false,
+  "paper_auto": false,
+  "implementation": {
+    "module": "source/Backend/personal_edition/recovery_v1.py",
+    "mode": "personal-recovery-v1",
+    "legacy_cutover_bypassed": false,
+    "legacy_runtime_preserved": true,
+    "quarantine_state": "READ_ONLY_QUARANTINED",
+    "entry_authorization": "explicit owner authorization after MANAGEMENT_READY"
+  },
+  "isolated_restore": {
+    "backup": "/Users/nathauxfx/Library/Application Support/NathauxFX/private-backups/v37_8/2026-12-10/flowsignal-db-production-20261210.dump",
+    "backup_sha256": "7cb79745bcec5f38129accfa7547814d1b9bfaba41998916a8373d35f954c0c2",
+    "postgres": "18",
+    "migration": "20261010_0031",
+    "protocol": "indicator-event-execution-v2",
+    "public_tables": 46,
+    "indicator_candles": 176173,
+    "indicator_events": 5690,
+    "production_touched": false,
+    "verify_database": "PASS",
+    "personal_recovery_with_authenticated_empty_broker": "MANAGEMENT_READY"
+  },
+  "focused_tests": {
+    "personal_edition": {"passed": 17, "failed": 0, "warnings": 1},
+    "selected_legacy_recovery": {"passed": 5, "failed": 0, "skipped": 52, "warnings": 6},
+    "full_repository_context": {"passed": 1481, "failed": 48, "errors": 588, "skipped": 212,
+      "interpretation": "environment prerequisites on macOS; not a V38.4 regression signal"}
+  },
+  "render_candidate": {
+    "blueprint": "render.yaml",
+    "runtime": "native python",
+    "health": "/personal/health",
+    "personal_recovery_enabled_for_staging": true,
+    "live_auto_default": false,
+    "paper_auto_default": false,
+    "deployment_triggered": false
+  },
+  "sha256": {
+    "source/Backend/personal_edition/recovery_v1.py": "5cdb8412b4a66a127a6506aa9d99b6e6dd364d36d222fbcd85327ead8a1e419f",
+    "source/Backend/personal_edition/bootstrap.py": "4347fb346151a3914b800d88c1fa6c3bb38e5c2c9eb30a9ab6147caad79ca426",
+    "source/Backend/personal_edition/routes.py": "e36c6c1c22c40714403469c603c22506d6bce1f3c1d0b44dda19dc779ea1b2a7",
+    "source/Backend/personal_edition/static/app.js": "c483af350ba9d3fc17a103d7bdd8b164ac777963f675c8e23734dc3c44264611",
+    "source/Backend/personal_edition/static/index.html": "97d3c205aee37636ccac84e0217d6b1e6ecd1b380d6562a46dbf9bd97e4aba06",
+    "render.yaml": "df54cc0c15981ca9ef2620caf6d488809dee0d8afc06f3fd4a08894ad948bed4",
+    "source/Backend/tests/personal_edition/test_v38_4_recovery.py": "129dc5306b02436b65add4ba31446c59634131b6cf93e3aad70e4b39e49392aa"
+  },
+  "remaining_external_validation": [
+    "cTrader demo authentication and stable broker observations",
+    "restored Neon branch staging connection",
+    "Render native service deployment and health verification",
+    "manual/paper execution smoke tests with automatic trading still disabled"
+  ]
+}

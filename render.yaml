@@ -32,6 +32,8 @@ services:
         value: "false"
       - key: LIVE_AUTO_TRADE_ENABLED
         value: "false"
+      - key: PERSONAL_RECOVERY_V1_ENABLED
+        value: "true"
       - key: FLOWSIGNAL_STATE_ROOT
         value: /tmp/nathauxfx-state
       - key: FLOWSIGNAL_CACHE_ROOT
