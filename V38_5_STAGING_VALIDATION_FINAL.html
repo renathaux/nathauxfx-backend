@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><title>V38.5 staging validation</title>
+<h1>V38.5 staging validation — final</h1>
+<p><b>Conditionally ready for staging only.</b> Production was untouched; Auto Trading and entry authorization remained off.</p>
+<h2>Verified</h2>
+<ul><li>Native Python Render service on commit <code>635c036</code>.</li><li>Neon staging branch connected at migration <code>20261010_0031</code>.</li><li>Personal Recovery V1: <code>MANAGEMENT_READY</code>, demo account <code>48817926</code>, balance/equity 10093.72, zero positions/orders.</li><li>Closed EURUSD H1 history: 23 candles returned.</li><li>Focused tests: 36 passed, 3 skipped.</li></ul>
+<h2>Blocker</h2><p>The fixed-account cTrader spot subscription returned no spot event within the bounded observation window (<code>BROKER_QUOTE_UNAVAILABLE_NONE</code>). Live quotes are therefore not certified. This is distinct from authentication, which succeeded.</p>
+<p>Owner login was not entered in the automated read-only run; <code>/auth/session</code> is healthy and correctly unauthenticated. Keep Auto Trading off.</p>

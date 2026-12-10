@@ -1,0 +1,26 @@
+{
+  "version": "V38.5-final-staging",
+  "date": "2026-12-10",
+  "production_untouched": true,
+  "auto_trading": {"live": false, "paper": false, "entry_authorized": false},
+  "service": {
+    "id": "srv-dcd8pn4ipgvc73ams840",
+    "url": "https://nathauxfx-personal-v38-2-candidate-trj0.onrender.com",
+    "commit": "635c03652984d34b49a590ca737b4fa825f090e7",
+    "runtime": "native-python",
+    "plan": "free"
+  },
+  "database": {"neon_branch": "br-still-dawn-ax50yu7g", "migration": "20261010_0031", "connected": true},
+  "recovery": {"status": "MANAGEMENT_READY", "account_id": "48817926", "environment": "demo", "balance": "10093.72", "equity": "10093.72", "positions": 0, "pending_orders": 0, "read_only": true},
+  "routes": {
+    "personal_health": 200,
+    "health_check": 200,
+    "ctrader_status": 200,
+    "database_status": 200,
+    "auth_session": {"status": 200, "authenticated": false},
+    "eurusd_h1_history": {"status": 200, "closed_candles": 23},
+    "live_prices": {"status": 200, "health": "UNAVAILABLE", "reason": "BROKER_QUOTE_UNAVAILABLE_NONE"}
+  },
+  "tests": {"passed": 36, "skipped": 3, "warnings": 7},
+  "decision": "CONDITIONALLY_READY_STAGING_ONLY_LIVE_QUOTES_BLOCKED"
+}
