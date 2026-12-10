@@ -97,27 +97,26 @@ def personal_ctrader_status():
 
 @router.get("/live-prices")
 def personal_live_prices():
-    """Expose cached quotes only; never start a legacy token-bound stream."""
-    import api
-    try:
-        result = api.get_live_prices()
-    except Exception as exc:
-        result = {}
-        reason = type(exc).__name__
-    else:
-        reason = None
-    if not isinstance(result, dict):
-        result = {}
-    prices = result.get("live_prices")
+    """Read fresh quotes through the personal fixed-account reader only."""
+    runtime = _personal_recovery_runtime()
+    result = {}
+    reason = None
+    if runtime is not None:
+        try:
+            result = dict(runtime.quotes())
+        except Exception as exc:
+            reason = getattr(exc, "code", None) or type(exc).__name__
+    prices = result.get("quotes") if isinstance(result, dict) else {}
     if not isinstance(prices, dict):
         prices = {}
     return {
-        **result,
         "live_prices": prices,
-        "live_price_health": result.get("live_price_health") or ("OK" if prices else "UNAVAILABLE"),
+        "live_price_health": "OK" if prices else "UNAVAILABLE",
+        "live_price_last_update": result.get("observed_at") if isinstance(result, dict) else None,
         "read_only": True,
         "stream_started": False,
-        "reason": result.get("live_price_last_error") or reason or (None if prices else "PERSONAL_RECOVERY_QUARANTINED"),
+        "reason": reason or (None if prices else "PERSONAL_RECOVERY_QUARANTINED"),
+        "source": "personal_recovery_v1",
     }
 
 

@@ -290,12 +290,14 @@ class PersonalRecoveryCoordinator:
                  read_database: Callable[[], Mapping[str, Any]],
                  authenticate: Callable[[], Mapping[str, Any]],
                  read_broker: Callable[[], Mapping[str, Any]],
+                 read_quotes: Callable[[], Mapping[str, Any]] | None = None,
                  legacy_runtime_active: Callable[[], bool] = lambda: False,
                  clock: Callable[[], float] = time.time):
         self.config = config
         self.read_database = read_database
         self.authenticate = authenticate
         self.read_broker = read_broker
+        self.read_quotes = read_quotes
         self.legacy_runtime_active = legacy_runtime_active
         self.clock = clock
         self.lease = _Lease(config.state_root / ".personal-recovery-v1.lock")
@@ -390,6 +392,11 @@ class PersonalRecoveryCoordinator:
             copy.deepcopy(self.account), self.status == "READ_ONLY_QUARANTINED",
             self.entry_authorized)
 
+    def quotes(self) -> Mapping[str, Any]:
+        if self.status != "MANAGEMENT_READY" or self.read_quotes is None:
+            raise PersonalRecoveryError("RECOVERY_NOT_READY")
+        return self.read_quotes()
+
 
 def install(app, api_module, *, enabled: bool | None = None):
     """Install a personal recovery startup hook; disabled means no broker I/O."""
@@ -425,6 +432,7 @@ def install(app, api_module, *, enabled: bool | None = None):
                     read_database=lambda: readers.database(scope),
                     authenticate=lambda: readers.authenticate(scope),
                     read_broker=lambda: readers.broker(scope),
+                    read_quotes=lambda: readers.quotes(scope),
                     legacy_runtime_active=lambda: getattr(api_module, "_recovery_runtime", None) is not None,
                 )
                 outcome = runtime.start()

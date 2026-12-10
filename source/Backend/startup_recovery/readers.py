@@ -337,6 +337,28 @@ class ReadAdapters:
         except Exception:
             raise RecoveryError('RECOVERY_BROKER_AUTHENTICATION_FAILED') from None
 
+    def quotes(self, scope):
+        """Read current EURUSD/XAUUSD bid/ask quotes without orders."""
+        deadline = _fresh_deadline()
+        try:
+            credentials = self.database.credentials(scope)
+            with self._factory(scope.account_id, scope.environment, credentials, deadline) as reader:
+                credentials = None
+                values = {}
+                for symbol in ('EURUSD', 'XAUUSD'):
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError
+                    metadata = reader.metadata(symbol)
+                    values[symbol] = reader.quote(metadata)
+                return {'ok': True, 'quotes': values, 'account_id': scope.account_id,
+                        'environment': scope.environment, 'observed_at': time.time()}
+        except TimeoutError:
+            raise RecoveryError('RECOVERY_DISCOVERY_TIMEOUT') from None
+        except RecoveryError:
+            raise
+        except Exception:
+            raise RecoveryError('RECOVERY_BROKER_READ_FAILED') from None
+
     def submissions(self,scope,claimed_at):
         if claimed_at is None: raise RecoveryError('RECOVERY_HISTORY_BOUND_UNVERIFIED')
         if claimed_at.tzinfo is None: claimed_at=claimed_at.replace(tzinfo=timezone.utc)
