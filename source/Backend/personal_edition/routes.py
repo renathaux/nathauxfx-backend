@@ -462,6 +462,11 @@ def personal_chart_candle_history(
             normalized_symbol, normalized_timeframe, start_utc, end_utc
         )
     except Exception as exc:
+        print("PERSONAL_CHART_HISTORY_FALLBACK =", {
+            "symbol": normalized_symbol,
+            "timeframe": normalized_timeframe,
+            "reason": f"{type(exc).__name__}: {exc}",
+        })
         # A broker history request can transiently fail or be limited by the
         # provider's bounded trendbar window.  The personal runtime already
         # maintains an admitted, closed-candle stream for the selected account;
@@ -469,23 +474,37 @@ def personal_chart_candle_history(
         # fallback instead of returning an empty chart.  Never synthesize or
         # bridge candles: if the stream has no rows, retain the 503.
         try:
-            from services.indicator_candle_display_reader import load_closed_indicator_candles
-            recovery = _personal_recovery_snapshot()
-            account = recovery.get("account") or {}
-            account_id = account.get("account_id")
-            environment = str(account.get("environment") or "demo").upper()
-            stream_scope = f"CTRADER:{environment}:{account_id}" if account_id else None
-            frames = load_closed_indicator_candles(
-                [normalized_symbol], [normalized_timeframe], limit=500,
-                stream_scope=stream_scope,
+            from ctrader_connector import get_ctrader_market_data
+            cached_frame = get_ctrader_market_data(
+                normalized_symbol, normalized_timeframe,
+                limit=5000, force_refresh=False,
             )
-            frame = (frames.get(normalized_symbol) or {}).get(normalized_timeframe)
-            if frame is None or frame.empty:
-                raise ValueError("no persisted closed candles")
-            source = "indicator_stream_cache"
+            if cached_frame is not None and not cached_frame.empty:
+                frame = cached_frame
+                source = "ctrader_cache"
+            else:
+                raise ValueError("no cTrader cache candles")
         except Exception:
-            code = getattr(exc, "code", None) or "RECOVERY_BROKER_READ_FAILED"
-            raise HTTPException(status_code=503, detail=code) from None
+            frame = None
+        if frame is None or frame.empty:
+            try:
+                from services.indicator_candle_display_reader import load_closed_indicator_candles
+                recovery = _personal_recovery_snapshot()
+                account = recovery.get("account") or {}
+                account_id = account.get("account_id")
+                environment = str(account.get("environment") or "demo").upper()
+                stream_scope = f"CTRADER:{environment}:{account_id}" if account_id else None
+                frames = load_closed_indicator_candles(
+                    [normalized_symbol], [normalized_timeframe], limit=500,
+                    stream_scope=stream_scope,
+                )
+                frame = (frames.get(normalized_symbol) or {}).get(normalized_timeframe)
+                if frame is None or frame.empty:
+                    raise ValueError("no persisted closed candles")
+                source = "indicator_stream_cache"
+            except Exception:
+                code = getattr(exc, "code", None) or "RECOVERY_BROKER_READ_FAILED"
+                raise HTTPException(status_code=503, detail=code) from None
     candles = []
     for stamp, row in frame.iterrows():
         stamp = stamp.to_pydatetime() if hasattr(stamp, "to_pydatetime") else stamp
