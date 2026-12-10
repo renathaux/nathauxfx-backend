@@ -5336,6 +5336,13 @@ function getLiveAugmentedCandles(candles, symbol, timeframe, fallbackPrice = nul
 
   if (!Number.isFinite(lastTime)) return list;
 
+  // Never bridge an unknown historical interval with a quote. A stale
+  // September cache followed by a current December quote must remain a gap,
+  // not become a synthetic multi-hundred-pip candle.
+  if (lastTime < currentBucket && currentBucket - lastTime > timeframeSeconds * 2) {
+    return list;
+  }
+
   if (lastTime < currentBucket) {
     const previousClose = Number(last.close);
     const open = Number.isFinite(previousClose) && previousClose > 0
@@ -10087,6 +10094,7 @@ async function setActiveBrokerAccount(accountId) {
       lastGoodBrokerAccountsData.active_account_id = String(selectedAccountId);
       renderBrokerAccounts(lastGoodBrokerAccountsData);
     }
+    resetChartHistoryForAccountChange();
     setBrokerStatusMessage(`Connection Status: account ${selectedAccountId} is active`);
     await Promise.allSettled([
       fetchCtraderStatus(),
@@ -12168,7 +12176,19 @@ function getChartCandles(rawData, symbol = currentChartSymbol, timeframe = curre
   const liveCandles = rawData?.candles?.[symbol]?.[timeframe] || [];
   const history = twoMonthChartHistory[`${symbol}_${timeframe}`] || [];
   const mergedByTime = new Map();
-  [...history, ...liveCandles].forEach((candle) => {
+  const historyTimes = history
+    .map((candle) => Number(candle?.time))
+    .filter(Number.isFinite);
+  const earliestHistory = historyTimes.length ? Math.min(...historyTimes) : null;
+  const filteredLiveCandles = earliestHistory === null
+    ? liveCandles
+    : liveCandles.filter((candle) => {
+        const stamp = Number.isFinite(Number(candle?.time))
+          ? Number(candle.time)
+          : Date.parse(candle?.timestamp) / 1000;
+        return !Number.isFinite(stamp) || stamp >= earliestHistory - getTimeframeSeconds(timeframe);
+      });
+  [...history, ...filteredLiveCandles].forEach((candle) => {
     const timestamp = Number.isFinite(Number(candle?.time))
       ? Number(candle.time)
       : Number.isFinite(Date.parse(candle?.timestamp))
@@ -13438,6 +13458,7 @@ function applyIdleMotionToLastCandle(symbol = currentChartSymbol, timeframe = cu
   let visualLast;
 
   if (Number(last.time) < currentBucket) {
+    if (currentBucket - Number(last.time) > timeframeSeconds * 2) return;
     visualLast = {
       time: currentBucket,
       open: Number(last.close),
@@ -13494,6 +13515,14 @@ function forceChartRenderFromLatest(symbol = currentChartSymbol, timeframe = cur
  lastChartData[symbol][timeframe] = [];
   candleSeries.setData(candles);
   drawTradeVisualLevels();
+}
+
+function resetChartHistoryForAccountChange() {
+  Object.keys(twoMonthChartHistory).forEach((key) => delete twoMonthChartHistory[key]);
+  Object.keys(twoMonthChartHistoryRequests).forEach((key) => delete twoMonthChartHistoryRequests[key]);
+  Object.keys(lastChartData).forEach((key) => delete lastChartData[key]);
+  Object.keys(frozenChart).forEach((key) => delete frozenChart[key]);
+  if (candleSeries) candleSeries.setData([]);
 }
 
 async function quickRefreshChart() {

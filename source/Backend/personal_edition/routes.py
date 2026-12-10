@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 from datetime import datetime, timezone, timedelta
 from typing import Literal
 
@@ -13,6 +15,42 @@ from services import active_strategy_config_service as active
 
 
 router = APIRouter(tags=["personal-edition"])
+
+
+_PERSONAL_PANEL_EVAL_LOCK = threading.Lock()
+_PERSONAL_PANEL_EVAL_DATA = None
+_PERSONAL_PANEL_EVAL_AT = 0.0
+_PERSONAL_PANEL_EVAL_ERROR = None
+_PERSONAL_PANEL_EVAL_TTL_SECONDS = 12.0
+
+
+def _personal_strategy_panel_snapshot():
+    """Evaluate the real closed-candle strategy without authorizing orders."""
+    global _PERSONAL_PANEL_EVAL_DATA, _PERSONAL_PANEL_EVAL_AT, _PERSONAL_PANEL_EVAL_ERROR
+    now = time.time()
+    with _PERSONAL_PANEL_EVAL_LOCK:
+        if (
+            isinstance(_PERSONAL_PANEL_EVAL_DATA, dict)
+            and now - _PERSONAL_PANEL_EVAL_AT < _PERSONAL_PANEL_EVAL_TTL_SECONDS
+        ):
+            return _PERSONAL_PANEL_EVAL_DATA, "live_strategy_evaluation_cache"
+        try:
+            import api
+            data = api.calculate_fresh_panel_data(
+                "personal_dashboard",
+                force_refresh=True,
+            )
+            if not isinstance(data, dict):
+                raise ValueError("strategy evaluator returned no panel")
+            _PERSONAL_PANEL_EVAL_DATA = data
+            _PERSONAL_PANEL_EVAL_AT = now
+            _PERSONAL_PANEL_EVAL_ERROR = None
+            return data, "live_strategy_evaluation"
+        except Exception as exc:
+            _PERSONAL_PANEL_EVAL_ERROR = f"{type(exc).__name__}: {exc}"
+            if isinstance(_PERSONAL_PANEL_EVAL_DATA, dict):
+                return _PERSONAL_PANEL_EVAL_DATA, "live_strategy_evaluation_stale"
+            return None, "unavailable"
 
 
 @router.post("/strategy-lab/replay")
@@ -275,7 +313,8 @@ def personal_panel_data():
     import copy
     import api
 
-    data = copy.deepcopy(api.PANEL_CACHE.get("data") or api.default_panel())
+    evaluated, evaluation_source = _personal_strategy_panel_snapshot()
+    data = copy.deepcopy(evaluated or api.PANEL_CACHE.get("data") or api.default_panel())
     if not isinstance(data, dict):
         data = api.default_panel()
     quote_result = personal_live_prices()
@@ -296,44 +335,16 @@ def personal_panel_data():
         plan.setdefault("signal", "WAIT")
         plan.setdefault("signal_text", "WAIT (personal read-only runtime)")
         plan.setdefault("market_condition", "DISPLAY_ONLY")
-    try:
-        from services.indicator_candle_display_reader import load_closed_indicator_candles
-        recovery = _personal_recovery_snapshot()
-        account = recovery.get("account") or {}
-        account_id = account.get("account_id")
-        environment = str(account.get("environment") or "demo").upper()
-        stream_scope = f"CTRADER:{environment}:{account_id}" if account_id else None
-        frames = load_closed_indicator_candles(
-            ["EURUSD", "XAUUSD"], ["5m", "15m", "1h"], limit=500,
-            stream_scope=stream_scope,
-        )
-        candles = {}
-        for symbol, symbol_frames in (frames or {}).items():
-            candles[symbol] = {}
-            for timeframe, frame in (symbol_frames or {}).items():
-                rows = []
-                for stamp, row in frame.tail(500).iterrows():
-                    stamp_utc = stamp.to_pydatetime() if hasattr(stamp, "to_pydatetime") else stamp
-                    if stamp_utc.tzinfo is None:
-                        stamp_utc = stamp_utc.replace(tzinfo=timezone.utc)
-                    stamp_utc = stamp_utc.astimezone(timezone.utc)
-                    rows.append({
-                        "timestamp": stamp_utc.isoformat().replace("+00:00", "Z"),
-                        "time": int(stamp_utc.timestamp()),
-                        "open": float(row["Open"]), "high": float(row["High"]),
-                        "low": float(row["Low"]), "close": float(row["Close"]),
-                    })
-                candles[symbol][timeframe] = rows
-        if candles:
-            data["candles"] = candles
-    except Exception:
-        # Historical display is best-effort; never turn a read-only dashboard
-        # into an execution or authentication failure.
-        pass
+    # The evaluator already carries the exact closed cTrader frames used by
+    # the strategy. Do not replace them with the older display-only cache.
+    data["candles"] = data.get("candles") if isinstance(data.get("candles"), dict) else {}
     data["_meta"] = {
         "personal_edition": True,
         "read_only": True,
         "auto_trading": False,
+        "strategy_evaluation_source": evaluation_source,
+        "strategy_evaluated_at": _PERSONAL_PANEL_EVAL_AT or None,
+        "strategy_evaluation_error": _PERSONAL_PANEL_EVAL_ERROR,
         "quote_source": quote_result.get("source"),
         "quote_health": quote_result.get("live_price_health"),
         "live_prices": prices,
