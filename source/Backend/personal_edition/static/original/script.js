@@ -5260,6 +5260,22 @@ function formatCandleAgeDebug(value) {
   return ` (${ageHours}h ${remainingMinutes}m old)`;
 }
 
+// Cache age is emitted by the backend as seconds.  Keep the diagnostic
+// readable at every scale instead of showing a growing, ambiguous raw number
+// (for example "Cache age: 171.39s" after a few minutes).
+function formatCacheAgeDebug(value) {
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds < 0) return "--";
+  const wholeSeconds = Math.floor(seconds);
+  if (wholeSeconds < 60) return `${wholeSeconds}s`;
+  const minutes = Math.floor(wholeSeconds / 60);
+  const remainderSeconds = wholeSeconds % 60;
+  if (minutes < 60) return `${minutes}m ${remainderSeconds}s`;
+  const hours = Math.floor(minutes / 60);
+  const remainderMinutes = minutes % 60;
+  return `${hours}h ${remainderMinutes}m`;
+}
+
 function getTimeframeSeconds(timeframe) {
   return {
     "5m": 5 * 60,
@@ -5582,16 +5598,16 @@ if (biasEl) biasEl.textContent = executedPlanSnapshot?.direction || (isHoldSigna
   else if (planType.includes("EXIT")) el.classList.add("plan-exit");
   else el.classList.add("plan-wait");
 });
-if (entryEl) entryEl.textContent = executedPlanSnapshot?.entry ?? (isHoldSignal ? "--" : data.entry_price || "--");
-if (slEl) slEl.textContent = executedPlanSnapshot?.sl ?? (isHoldSignal ? "--" : data.stop_loss || "--");
-if (tp1El) tp1El.textContent = executedPlanSnapshot?.tp1 ?? (isHoldSignal ? "--" : data.tp1 || "--");
-if (tp2El) tp2El.textContent = executedPlanSnapshot?.tp2 ?? (isHoldSignal ? "--" : data.tp2 || "--");
+if (entryEl) entryEl.textContent = formatSmcLevel(symbol, isHoldSignal ? null : getTradeDisplayLevel(data, strategyDebugForPlan, "entry"));
+if (slEl) slEl.textContent = formatSmcLevel(symbol, isHoldSignal ? null : getTradeDisplayLevel(data, strategyDebugForPlan, "sl"));
+if (tp1El) tp1El.textContent = formatSmcLevel(symbol, isHoldSignal ? null : getTradeDisplayLevel(data, strategyDebugForPlan, "tp1"));
+if (tp2El) tp2El.textContent = formatSmcLevel(symbol, isHoldSignal ? null : getTradeDisplayLevel(data, strategyDebugForPlan, "tp2"));
 if (rrEl) {
   rrEl.textContent = rrBlockedForPlan
     ? `${rrDisplayForPlan} | Required RR 1.20 to 2.00`
     : isHoldSignal
       ? "--"
-      : data.risk_reward || "--";
+      : getTradeDisplayRiskReward(data, strategyDebugForPlan);
 }
 if (invalidationEl) invalidationEl.textContent = data.invalidation || "--";
 if (reasonEl) {
@@ -7160,7 +7176,60 @@ function getStructureTpRrValue(data = {}, strategyDebug = {}) {
 
 function formatStructureTpRr(data = {}, strategyDebug = {}) {
   const rr = getStructureTpRrValue(data, strategyDebug);
-  return rr === null ? "Calculated RR: --" : `Calculated RR: ${rr.toFixed(2)}`;
+  return rr === null ? "Calculated RR: --" : `Calculated RR: 1:${rr.toFixed(2)}`;
+}
+
+function getTradeDisplaySnapshot(data = {}) {
+  const snapshot = data?.executed_trade_setup_snapshot;
+  return snapshot && typeof snapshot === "object" ? snapshot : {};
+}
+
+function getTradeDisplayLevel(data = {}, strategyDebug = {}, key) {
+  const snapshot = getTradeDisplaySnapshot(data);
+  const aliases = {
+    entry: ["entry_price", "planned_entry", "entry"],
+    sl: ["stop_loss", "planned_stop_loss", "sl"],
+    tp1: ["tp1", "planned_tp1", "take_profit", "take_profit_price"],
+    tp2: ["tp2", "planned_tp2", "take_profit_2", "take_profit2"],
+  }[key] || [key];
+  const values = [];
+  for (const field of aliases) {
+    values.push(snapshot[field], data?.[field], data?.[`planned_${field}`], strategyDebug?.[field]);
+  }
+  return firstUsableValue(...values);
+}
+
+function getTradeDisplayRiskReward(data = {}, strategyDebug = {}) {
+  const direct = firstUsableValue(
+    data?.risk_reward_ratio,
+    data?.structure_reward_ratio,
+    strategyDebug?.risk_reward_ratio,
+    strategyDebug?.structure_reward_ratio
+  );
+  let ratio = numericValue(direct);
+  if (ratio === null) {
+    const raw = String(firstUsableValue(data?.risk_reward, strategyDebug?.risk_reward) || "");
+    const match = raw.match(/(?:^|:)\s*(\d+(?:\.\d+)?)\s*$/);
+    if (match) ratio = numericValue(match[1]);
+  }
+  if (ratio === null) {
+    const entry = numericValue(getTradeDisplayLevel(data, strategyDebug, "entry"));
+    const sl = numericValue(getTradeDisplayLevel(data, strategyDebug, "sl"));
+    const tp2 = numericValue(getTradeDisplayLevel(data, strategyDebug, "tp2"));
+    const side = String(
+      data?.active_trade_side
+      || getTradeDisplaySnapshot(data)?.direction
+      || strategyDebug?.smc_direction
+      || ""
+    ).toUpperCase();
+    const risk = entry !== null && sl !== null ? Math.abs(entry - sl) : null;
+    const reward = entry !== null && tp2 !== null
+      ? (side === "SELL" ? entry - tp2 : tp2 - entry)
+      : null;
+    if (risk && Number.isFinite(reward) && reward > 0) ratio = reward / risk;
+  }
+  if (ratio === null || ratio <= 0) return "--";
+  return `1:${ratio.toFixed(2)}`;
 }
 
 function updateSmcPlanIntelligence(symbol, data, signal, strategyDebug = {}) {
@@ -7495,7 +7564,7 @@ if (priceEl) {
       + `Misses: ${missedFetches} · `
       + `Decision: ${formatCandleDebugTime(decisionTime)} · `
       + `M15 evaluated: ${formatCandleDebugTime(evaluatedM15)} · `
-      + `Cache age: ${Number.isFinite(cacheAge) ? `${cacheAge}s` : "--"} · `
+      + `Cache age: ${formatCacheAgeDebug(cacheAge)} · `
       + `Last success: ${formatCandleDebugTime(lastSuccessfulRefresh)}`;
     candleDebugEl.classList.toggle(
       "is-stale",
@@ -7576,20 +7645,16 @@ if (priceEl) {
     else if (mainPlanRaw.includes("SELL")) el.classList.add("plan-sell");
     else el.classList.add("plan-wait");
   });
-  document.getElementById("main-entry-price").textContent = mainExecutedSnapshot?.entry ?? data.entry_price ?? "--";
-  document.getElementById("main-sl").textContent = mainExecutedSnapshot?.sl ?? data.stop_loss ?? "--";
-  document.getElementById("main-tp1").textContent = mainExecutedSnapshot?.tp1 ?? data.tp1 ?? "--";
-  document.getElementById("main-tp2").textContent = mainExecutedSnapshot?.tp2 ?? data.tp2 ?? "--";
-  const rawRiskReward = String(data.risk_reward || "").trim();
-  const riskRewardLooksValid =
-    rawRiskReward &&
-    rawRiskReward.length <= 12 &&
-    /^[0-9.:/\-\s]+$/.test(rawRiskReward);
-  document.getElementById("main-rr").textContent = riskRewardLooksValid
-    ? rawRiskReward
-    : "--";
-
   const strategyDebug = getSmcStrategyDebug(data);
+  const displayEntry = getTradeDisplayLevel(data, strategyDebug, "entry");
+  const displaySl = getTradeDisplayLevel(data, strategyDebug, "sl");
+  const displayTp1 = getTradeDisplayLevel(data, strategyDebug, "tp1");
+  const displayTp2 = getTradeDisplayLevel(data, strategyDebug, "tp2");
+  document.getElementById("main-entry-price").textContent = formatSmcLevel(symbol, displayEntry);
+  document.getElementById("main-sl").textContent = formatSmcLevel(symbol, displaySl);
+  document.getElementById("main-tp1").textContent = formatSmcLevel(symbol, displayTp1);
+  document.getElementById("main-tp2").textContent = formatSmcLevel(symbol, displayTp2);
+  document.getElementById("main-rr").textContent = getTradeDisplayRiskReward(data, strategyDebug);
   updateSmcPlanIntelligence(symbol, data, signal, strategyDebug);
   const strategyStages = getStrategyStageStates(data, strategyDebug);
   const hasCanonicalStrategyStages = Boolean(
