@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Query
@@ -210,9 +210,48 @@ def personal_chart_candle_history(
     days: int = Query(default=62, ge=1, le=62),
     end: datetime | None = Query(default=None),
 ):
-    """Bounded closed-candle view with no strategy or execution side effects."""
-    from routes.ctrader import chart_candle_history as _legacy_history
-    return _legacy_history(request, symbol=symbol, timeframe=timeframe, days=days, end=end)
+    """Bounded closed-candle view through the fixed personal broker reader."""
+    runtime = _personal_recovery_runtime()
+    if runtime is None:
+        raise HTTPException(status_code=503, detail="PERSONAL_RECOVERY_V1_NOT_READY")
+    normalized_symbol = str(symbol or "").strip().upper().replace("/", "")
+    normalized_timeframe = str(timeframe or "").strip().lower()
+    if normalized_symbol not in {"EURUSD", "XAUUSD"}:
+        raise HTTPException(status_code=422, detail="symbol must be EURUSD or XAUUSD")
+    minutes = {"5m": 5, "15m": 15, "1h": 60}.get(normalized_timeframe)
+    if minutes is None:
+        raise HTTPException(status_code=422, detail="timeframe must be 5m, 15m, or 1h")
+    now = datetime.now(timezone.utc)
+    end_utc = end.astimezone(timezone.utc) if end is not None and end.tzinfo else (end.replace(tzinfo=timezone.utc) if end is not None else now)
+    end_utc = min(end_utc, now)
+    start_utc = end_utc - timedelta(days=days)
+    try:
+        frame = runtime.historical_candles(normalized_symbol, normalized_timeframe, start_utc, end_utc)
+    except Exception as exc:
+        code = getattr(exc, "code", None) or "RECOVERY_BROKER_READ_FAILED"
+        raise HTTPException(status_code=503, detail=code) from None
+    candles = []
+    for stamp, row in frame.iterrows():
+        stamp = stamp.to_pydatetime() if hasattr(stamp, "to_pydatetime") else stamp
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        stamp = stamp.astimezone(timezone.utc)
+        if stamp + timedelta(minutes=minutes) > end_utc:
+            continue
+        candles.append({
+            "timestamp": stamp.isoformat().replace("+00:00", "Z"),
+            "open": float(row["Open"]), "high": float(row["High"]),
+            "low": float(row["Low"]), "close": float(row["Close"]),
+            **({"volume": float(row["Volume"])} if "Volume" in row.index else {}),
+        })
+    return {
+        "symbol": normalized_symbol, "timeframe": normalized_timeframe,
+        "days": days,
+        "start_utc": start_utc.isoformat().replace("+00:00", "Z"),
+        "end_utc": end_utc.isoformat().replace("+00:00", "Z"),
+        "closed_only": True, "read_only": True, "count": len(candles),
+        "candles": candles,
+    }
 
 
 @router.get("/chart/candles-window", include_in_schema=False)
@@ -223,8 +262,12 @@ def personal_chart_candle_window(
     end: datetime = Query(...),
 ):
     """Tightly bounded observation-only candle window."""
-    from routes.ctrader import chart_candle_window as _legacy_window
-    return _legacy_window(symbol=symbol, timeframe=timeframe, start=start, end=end)
+    if str(timeframe or "").lower() != "1m":
+        raise HTTPException(status_code=422, detail="research window supports 1m only")
+    # The personal reader intentionally supports strategy timeframes only;
+    # retain the route but fail closed rather than invoking legacy checkpoint
+    # state for an uncertified M1 stream.
+    raise HTTPException(status_code=503, detail="PERSONAL_M1_HISTORY_NOT_CERTIFIED")
 
 
 def _personal_recovery_runtime():

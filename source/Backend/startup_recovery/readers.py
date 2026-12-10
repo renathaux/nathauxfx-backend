@@ -363,6 +363,25 @@ class ReadAdapters:
             })
             raise RecoveryError('RECOVERY_BROKER_READ_FAILED') from None
 
+    def historical_candles(self, scope, symbol, timeframe, start, end):
+        """Fixed-account, read-only trendbars for personal chart display."""
+        deadline = _fresh_deadline()
+        try:
+            credentials = self.database.credentials(scope)
+            with self._factory(scope.account_id, scope.environment, credentials, deadline) as reader:
+                credentials = None
+                return reader.historical_candles(symbol, timeframe, start, end)
+        except TimeoutError:
+            raise RecoveryError('RECOVERY_DISCOVERY_TIMEOUT') from None
+        except RecoveryError:
+            raise
+        except Exception as exc:
+            safe_reason = str(exc) if str(exc).startswith('BROKER_') else type(exc).__name__
+            print('PERSONAL_HISTORY_READ_FAILED =', {
+                'error_type': type(exc).__name__, 'reason': safe_reason,
+            })
+            raise RecoveryError('RECOVERY_BROKER_READ_FAILED') from None
+
     def submissions(self,scope,claimed_at):
         if claimed_at is None: raise RecoveryError('RECOVERY_HISTORY_BOUND_UNVERIFIED')
         if claimed_at.tzinfo is None: claimed_at=claimed_at.replace(tzinfo=timezone.utc)

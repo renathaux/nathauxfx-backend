@@ -129,3 +129,52 @@ class Reader:
                     received_at=time.time(),source='ProtoOASpotEvent',account_id=self.account,
                     environment=self.environment,symbol_id=record['symbol_id'],symbol_name=record['symbol_name'])
         raise ValueError('BROKER_QUOTE_UNAVAILABLE')
+
+    def historical_candles(self, symbol, timeframe, start, end):
+        """Read bounded native trendbars for this fixed account only."""
+        from datetime import timedelta
+        import pandas as pd
+        from ctrader_connector import (
+            CTRADER_TRENDBAR_PERIODS, CTRADER_TRENDBAR_PERIOD_MINUTES,
+            normalize_ctrader_candles,
+        )
+        requested = str(symbol or '').strip().upper().replace('/', '')
+        period = CTRADER_TRENDBAR_PERIODS.get(str(timeframe or '').strip().lower())
+        minutes = CTRADER_TRENDBAR_PERIOD_MINUTES.get(period)
+        if requested not in ('EURUSD', 'XAUUSD') or period is None or minutes is None:
+            raise ValueError('BROKER_HISTORY_REQUEST_INVALID')
+        start = pd.Timestamp(start)
+        end = pd.Timestamp(end)
+        start = start.tz_localize('UTC') if start.tzinfo is None else start.tz_convert('UTC')
+        end = end.tz_localize('UTC') if end.tzinfo is None else end.tz_convert('UTC')
+        if end <= start:
+            raise ValueError('BROKER_HISTORY_REQUEST_INVALID')
+        record = self.metadata(requested)
+        cursor = start
+        page_bars = 900
+        frames = []
+        span = timedelta(minutes=minutes * page_bars)
+        while cursor < end:
+            page_end = min(cursor + span, end)
+            response = self._request(2137, {
+                'symbolId': int(record['symbol_id']), 'period': int(period),
+                'fromTimestamp': int(cursor.timestamp() * 1000),
+                'toTimestamp': int(page_end.timestamp() * 1000),
+                'count': page_bars + 2,
+            })
+            trendbars = response.get('trendbar', [])
+            if not isinstance(trendbars, list):
+                raise ValueError('BROKER_HISTORY_UNAVAILABLE')
+            for bar in trendbars:
+                if isinstance(bar, dict):
+                    bar['digits'] = int(record.get('digits', 5))
+            frame = normalize_ctrader_candles(trendbars, requested)
+            if frame is not None and not frame.empty:
+                frame = frame[(frame.index >= start) & (frame.index < end)]
+                if not frame.empty:
+                    frames.append(frame)
+            cursor = page_end
+        if not frames:
+            raise ValueError('BROKER_HISTORY_UNAVAILABLE')
+        frame = pd.concat(frames).sort_index()
+        return frame[~frame.index.duplicated(keep='last')]
