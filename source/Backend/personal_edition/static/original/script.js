@@ -13607,30 +13607,6 @@ function bootMainApp() {
   });
   window.FlowSignalStartup?.setTransportStatus("loading", "Loading latest signal");
 
-  let visitorId = localStorage.getItem("flowsignal_visitor_id");
-
-fetch(`${BASE_URL}/track-visit`, {
-    method: "POST",
-    headers: {
-        "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-        visitor_id: visitorId
-    })
-})
-.then(res => res.json())
-.then(data => {
-    console.log("Visit tracked:", data);
-
-    if (data.visitor_id) {
-        localStorage.setItem(
-            "flowsignal_visitor_id",
-            data.visitor_id
-        );
-    }
-})
-.catch(err => console.log(err));
-
   try {
     updateTradeButtonsLock();
   } catch (error) {

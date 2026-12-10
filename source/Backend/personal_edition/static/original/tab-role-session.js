@@ -371,8 +371,9 @@
 
   refreshRoleUi();
   loadUserAuth();
-  loadBinaryMiniApp();
-  loadBinarySessionRecovery();
+  // Binary mini-app/session recovery belonged to the retired commercial
+  // runtime. Personal Recovery V1 owns startup state; do not request the
+  // removed assets on every dashboard load.
 
   window.FlowSignalTabRole = {
     get: getTabRole,

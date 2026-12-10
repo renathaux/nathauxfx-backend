@@ -52,6 +52,7 @@
     lastTickPrice: null,
     running: false,
     libraryHooked: false,
+    libraryPatchUnsupported: false,
   };
 
   function schedulePoll(delay = state.pollMs) {
@@ -129,6 +130,10 @@
 
   function hookChartLibrary() {
     if (state.libraryHooked) return true;
+    // A frozen Lightweight Charts namespace cannot become patchable later.
+    // Stop retrying after the first failure; script.js mounts the created
+    // series explicitly and remains the authoritative fallback.
+    if (state.libraryPatchUnsupported) return true;
     const library = window.LightweightCharts;
     if (!library || typeof library.createChart !== "function") return false;
     const originalCreateChart = library.createChart.bind(library);
@@ -153,8 +158,9 @@
       // The main chart initializer mounts the series explicitly below, so a
       // read-only/frozen library is not a fatal live-candle error.
       state.libraryHooked = false;
+      state.libraryPatchUnsupported = true;
       console.warn("Lightweight Charts namespace is not patchable; using explicit series mount");
-      return false;
+      return true;
     }
   }
 
