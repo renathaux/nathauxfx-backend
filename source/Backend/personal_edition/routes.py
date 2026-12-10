@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import os
+from datetime import datetime
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+from personal_edition.auth import require_owner
+from personal_edition.strategy import PERSONAL_STRATEGY_ID, descriptor, strategy_definition
+from services import active_strategy_config_service as active
+
+
+router = APIRouter(tags=["personal-edition"])
+
+
+@router.get("/personal/health")
+def personal_health():
+    return {"ok": True, "personal_edition": True, "version": "38.0.0"}
+
+
+@router.get("/personal/status")
+def personal_status(request: Request):
+    require_owner(request)
+    import api
+    return {
+        "ok": True,
+        "personal_edition": True,
+        "symbols": ["EURUSD", "XAUUSD"],
+        "strategy": descriptor(),
+        "live_auto_enabled": bool(getattr(api, "LIVE_AUTO_TRADE_ENABLED", False)),
+        "paper_auto_enabled": bool(getattr(api, "AUTO_TRADE_ENABLED", False)),
+    }
+
+
+@router.get("/personal/strategy")
+def personal_strategy(request: Request):
+    require_owner(request)
+    return {"ok": True, **descriptor()}
+
+
+@router.put("/personal/strategy")
+def update_personal_strategy(payload: dict, request: Request):
+    require_owner(request, csrf=True)
+    try:
+        result = active.save_active_strategy_settings(
+            payload,
+            updated_by="personal_edition_owner",
+        )
+    except (ValueError, active.ActiveStrategyConfigError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, **descriptor(), "updated": result}
+
+
+@router.get("/personal/performance")
+def personal_performance(request: Request):
+    require_owner(request)
+    from routes.performance import PERFORMANCE_DATA_PROVIDER, build_performance_summary
+    data = PERFORMANCE_DATA_PROVIDER() if PERFORMANCE_DATA_PROVIDER else {}
+    return build_performance_summary(
+        data.get("closed_trades"),
+        monthly_trades=data.get("monthly_trades"),
+        active_trades=data.get("active_trades"),
+        floating_pnl=data.get("floating_pnl", 0),
+    )
+
+
+class ReplayCandle(BaseModel):
+    timestamp: datetime
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float = 0.0
+
+
+class ReplayRequest(BaseModel):
+    symbol: Literal["EURUSD", "XAUUSD"]
+    start: datetime
+    end: datetime
+    candles_5m: list[ReplayCandle]
+    starting_balance: float | None = None
+
+
+def _account_balance() -> float | None:
+    from ctrader_connector import get_ctrader_account_snapshot
+    snapshot = get_ctrader_account_snapshot()
+    values = []
+    if isinstance(snapshot, dict):
+        values.extend([snapshot.get("balance"), (snapshot.get("account") or {}).get("balance")])
+    else:
+        values.extend([getattr(snapshot, "balance", None), getattr(getattr(snapshot, "account", None), "balance", None)])
+    for value in values:
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            return value
+    return None
+
+
+@router.post("/personal/backtest")
+def personal_backtest(payload: ReplayRequest, request: Request):
+    require_owner(request, csrf=True)
+    if payload.end <= payload.start:
+        raise HTTPException(status_code=422, detail="end must be after start")
+    if not payload.candles_5m:
+        raise HTTPException(status_code=409, detail="CLOSED_CANDLE_REPLAY_REQUIRED")
+    if len(payload.candles_5m) > 25000:
+        raise HTTPException(status_code=413, detail="REPLAY_HISTORY_LIMIT_EXCEEDED")
+    balance = _account_balance()
+    if balance is None and os.getenv("PERSONAL_EDITION_ALLOW_TEST_BALANCE") == "1":
+        balance = float(payload.starting_balance or 0)
+    if balance is None or balance <= 0:
+        raise HTTPException(status_code=409, detail="SELECTED_ACCOUNT_BALANCE_UNAVAILABLE")
+    try:
+        from services.strategy_simulator import run_simulation
+        from services.strategy_simulator_static_data import build_static_market_bundle
+        from ctrader_account_context import pinned_account
+        with pinned_account() as identity:
+            bundle = build_static_market_bundle(payload.candles_5m, payload.start, payload.end)
+            result = run_simulation(
+                strategy_definition(),
+                bundle,
+                payload.symbol,
+                balance,
+                include_replay=True,
+                evaluation_start=payload.start,
+                evaluation_end=payload.end,
+            )
+            scope = identity.scope
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"PERSONAL_BACKTEST_UNAVAILABLE: {type(exc).__name__}") from exc
+    return {
+        "ok": True,
+        "personal_edition": True,
+        "strategy_id": PERSONAL_STRATEGY_ID,
+        "strategy_source_hash": descriptor()["source_hash"],
+        "symbol": payload.symbol,
+        "account_scope": scope,
+        "history_source": "STATIC_CLOSED_CANDLE_REPLAY",
+        "live_trading_enabled": False,
+        **result,
+    }
+

@@ -1,0 +1,59 @@
+{
+  "version": "38.0.0",
+  "branch": "codex/v38-personal-edition",
+  "base_commit": "648d3463b62f03ab9d2212c902c2181f3fda0758",
+  "status": "ISOLATED_IMPLEMENTATION_ONLY",
+  "production_mutations": false,
+  "live_auto": "OFF",
+  "legacy": {
+    "unique_http_paths": 94,
+    "strategy_related_paths": 24,
+    "public_signup_exposed": true
+  },
+  "personal": {
+    "unique_http_paths": 44,
+    "strategy_related_paths": 0,
+    "public_signup_exposed": false,
+    "owner_env_required": true,
+    "strategy_id": "nathauxfx-personal-v1",
+    "strategy_version": "V38-V3B",
+    "strategy_source_hash": "36f781995e1d3bf128d76e3dfd23b186c386867c9379baff930610dd23a4d741",
+    "symbols": ["EURUSD", "XAUUSD"],
+    "risk_percent": 1.0,
+    "max_positions": 1,
+    "max_combined_open_risk_percent": 1.0
+  },
+  "database": {
+    "project": "flowsignal-db",
+    "branch": "production",
+    "tables": 46,
+    "logical_size_bytes": 100909056,
+    "indicator_candles": 176173,
+    "indicator_events": 5690,
+    "oauth_rows": 1,
+    "recovery_checkpoint_heads": 6,
+    "destructive_changes": false
+  },
+  "verification": {
+    "personal_policy_tests": "3 passed",
+    "isolated_factory_restore": "PASS",
+    "migration_head": "20261010_0031",
+    "isolated_candle_count": 176173,
+    "isolated_event_count": 5690,
+    "isolated_oauth_count": 1,
+    "route_allowlist_checked": true,
+    "cold_process_peak_rss_bytes": {
+      "legacy": 173572096,
+      "personal": 175456256,
+      "interpretation": "no improvement yet; legacy modules are still imported by the composition layer"
+    }
+  },
+  "deferred": [
+    "production database table removal",
+    "Render deployment",
+    "Neon branch creation",
+    "environment variable changes",
+    "CPU/memory/Neon CU staging measurement",
+    "recovery owner handoff while production is RECOVERY_BLOCKED"
+  ]
+}
