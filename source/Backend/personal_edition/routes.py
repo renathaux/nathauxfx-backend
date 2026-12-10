@@ -569,6 +569,7 @@ def personal_chart_candle_history(
     timeframe: str = Query(...),
     days: int = Query(default=62, ge=1, le=_RESEARCH_MAX_HISTORY_DAYS),
     end: datetime | None = Query(default=None),
+    use_archive: bool = Query(default=True),
 ):
     """Bounded closed-candle view for the currently selected owner account."""
     normalized_symbol = str(symbol or "").strip().upper().replace("/", "")
@@ -600,7 +601,7 @@ def personal_chart_candle_history(
             return False
 
     archive_root = os.getenv("RESEARCH_ARCHIVE_ROOT")
-    if archive_root:
+    if use_archive and archive_root:
         try:
             from services.research_historical_archive import load_archive
             archived = load_archive(archive_root, normalized_symbol, normalized_timeframe, start_utc, end_utc)
@@ -615,7 +616,7 @@ def personal_chart_candle_history(
                 "symbol": normalized_symbol, "timeframe": normalized_timeframe,
                 "error": f"{type(exc).__name__}: {exc}",
             })
-    if frame is None:
+    if use_archive and frame is None:
         try:
             from services.research_archive_database import load_db_archive
             archived = load_db_archive(
