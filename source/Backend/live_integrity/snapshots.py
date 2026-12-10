@@ -71,16 +71,20 @@ def admission_state(connection):
 
 
 def credentials(connection):
-    row = connection.execute(text("SELECT encrypted_access_token FROM ctrader_oauth_tokens WHERE provider='ctrader'")).scalar_one_or_none()
+    row = connection.execute(text("SELECT encrypted_access_token,encrypted_refresh_token FROM ctrader_oauth_tokens WHERE provider='ctrader'")).mappings().one_or_none()
     material = (os.getenv('CTRADER_TOKEN_ENCRYPTION_KEY') or os.getenv('CTRADER_CLIENT_SECRET') or '').strip()
-    if not row or not material:
+    if not row or not row.get('encrypted_access_token') or not material:
         raise ValueError('BROKER_AUTH_UNAVAILABLE')
     key = base64.urlsafe_b64encode(hashlib.sha256(f'flowsignal:ctrader:{material}'.encode()).digest())
-    access = Fernet(key).decrypt(row.encode()).decode()
+    cipher = Fernet(key)
+    access = cipher.decrypt(row['encrypted_access_token'].encode()).decode()
+    refresh = ''
+    if row.get('encrypted_refresh_token'):
+        refresh = cipher.decrypt(row['encrypted_refresh_token'].encode()).decode()
     client,secret = os.getenv('CTRADER_CLIENT_ID'),os.getenv('CTRADER_CLIENT_SECRET')
     if not client or not secret or not access:
         raise ValueError('BROKER_AUTH_UNAVAILABLE')
-    return dict(client_id=client,client_secret=secret,access_token=access)
+    return dict(client_id=client,client_secret=secret,access_token=access,refresh_token=refresh)
 
 
 def existing_setup(connection,setup_id):

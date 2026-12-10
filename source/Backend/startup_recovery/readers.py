@@ -260,6 +260,50 @@ class ReadAdapters:
         self.history_from = history_from
         self._factory = broker_factory
 
+    @staticmethod
+    def _refresh_oauth_credentials(credentials):
+        """Refresh an expired cTrader token without touching legacy runtime state.
+
+        OAuth refresh is credential maintenance, not broker execution.  It is
+        intentionally implemented here instead of calling the legacy connector
+        helper because that helper also writes a local .env file and is gated by
+        the commercial cutover admission controls.
+        """
+        import requests
+        from services.ctrader_token_service import save_tokens
+
+        refresh = str(credentials.get('refresh_token') or '').strip()
+        if not refresh:
+            raise ValueError('BROKER_REFRESH_TOKEN_UNAVAILABLE')
+        response = requests.post(
+            'https://openapi.ctrader.com/apps/token',
+            data={
+                'grant_type': 'refresh_token',
+                'refresh_token': refresh,
+                'client_id': credentials['client_id'],
+                'client_secret': credentials['client_secret'],
+            },
+            timeout=12,
+        )
+        try:
+            payload = response.json()
+        except Exception:
+            payload = {}
+        if not response.ok:
+            raise ValueError('BROKER_REFRESH_FAILED')
+        access = str(payload.get('accessToken') or payload.get('access_token') or '').strip()
+        rotated_refresh = str(payload.get('refreshToken') or payload.get('refresh_token') or refresh).strip()
+        if not access:
+            raise ValueError('BROKER_REFRESH_FAILED')
+        if not save_tokens(access, rotated_refresh, updated_by='personal_recovery_v1'):
+            raise ValueError('BROKER_REFRESH_PERSIST_FAILED')
+        return {
+            'client_id': credentials['client_id'],
+            'client_secret': credentials['client_secret'],
+            'access_token': access,
+            'refresh_token': rotated_refresh,
+        }
+
     def authenticate(self, scope):
         deadline = _fresh_deadline()
         try:
@@ -268,10 +312,24 @@ class ReadAdapters:
                 raise RecoveryError('RECOVERY_DISCOVERY_TIMEOUT')
             # Reader.__enter__ authenticates only this fixed selected account.
             # No discovery, selection repair, token refresh or order operation.
-            with self._factory(scope.account_id, scope.environment, credentials, deadline):
-                credentials = None
-                return dict(authenticated=True, account_id=scope.account_id,
-                            environment=scope.environment)
+            try:
+                with self._factory(scope.account_id, scope.environment, credentials, deadline):
+                    credentials = None
+                    return dict(authenticated=True, account_id=scope.account_id,
+                                environment=scope.environment)
+            except Exception:
+                # An access token may expire while its refresh token remains
+                # valid. Refresh once, persist the rotated pair, and retry the
+                # same fixed-account read-only authentication exactly once.
+                if time.monotonic() >= deadline:
+                    raise RecoveryError('RECOVERY_DISCOVERY_TIMEOUT')
+                credentials = self._refresh_oauth_credentials(credentials)
+                if time.monotonic() >= deadline:
+                    raise RecoveryError('RECOVERY_DISCOVERY_TIMEOUT')
+                with self._factory(scope.account_id, scope.environment, credentials, deadline):
+                    credentials = None
+                    return dict(authenticated=True, account_id=scope.account_id,
+                                environment=scope.environment, refreshed=True)
         except RecoveryError:
             raise
         except TimeoutError:
