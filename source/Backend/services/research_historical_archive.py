@@ -256,10 +256,20 @@ def download_chunk(symbol, timeframe, chunk_start, chunk_end, *, archive_root, f
 def coverage(root, symbol: str, timeframe: str):
     directory, data_path, manifest_path = archive_paths(root, symbol, timeframe)
     manifest = _read_manifest(manifest_path)
+    derived_from_m5 = False
+    derived_frame = None
+    if not data_path.exists() and normalize_timeframe(timeframe) != "5m":
+        _, m5_path, _ = archive_paths(root, symbol, "5m")
+        if m5_path.exists():
+            derived_frame, _ = derive_from_m5(_read_archive(m5_path), timeframe)
+            derived_from_m5 = not derived_frame.empty
     return {
         "symbol": normalize_symbol(symbol), "timeframe": normalize_timeframe(timeframe),
-        "archive_exists": data_path.exists(), "manifest_exists": manifest_path.exists(),
-        "rows": manifest.get("rows", 0), "first": manifest.get("first"), "last": manifest.get("last"),
+        "archive_exists": data_path.exists() or derived_from_m5, "manifest_exists": manifest_path.exists(),
+        "derived_from_m5": derived_from_m5,
+        "rows": manifest.get("rows", 0) if not derived_from_m5 else int(len(derived_frame)),
+        "first": manifest.get("first") if not derived_from_m5 else derived_frame.index[0].isoformat(),
+        "last": manifest.get("last") if not derived_from_m5 else derived_frame.index[-1].isoformat(),
         "completed_chunks": len(manifest.get("completed_chunks", {})),
         "unresolved_gaps": manifest.get("unresolved_gaps", []),
         "archive_sha256": hashlib.sha256(data_path.read_bytes()).hexdigest() if data_path.exists() else None,
@@ -269,7 +279,52 @@ def coverage(root, symbol: str, timeframe: str):
 def load_archive(root, symbol: str, timeframe: str, start, end):
     """Load an admitted archive slice, or return an empty frame if unavailable."""
     _, data_path, _ = archive_paths(root, symbol, timeframe)
-    if not data_path.exists():
-        return _empty_frame()
-    frame = _read_archive(data_path)
+    if data_path.exists():
+        frame = _read_archive(data_path)
+    else:
+        if normalize_timeframe(timeframe) == "5m":
+            return _empty_frame()
+        _, m5_path, _ = archive_paths(root, symbol, "5m")
+        if not m5_path.exists():
+            return _empty_frame()
+        frame, _ = derive_from_m5(_read_archive(m5_path), timeframe)
     return frame.loc[(_utc(start) <= frame.index) & (frame.index <= _utc(end))]
+
+
+def derive_from_m5(m5_frame: pd.DataFrame, target_timeframe: str):
+    """Derive 15m/H1 only from complete consecutive M5 groups.
+
+    A group with missing sub-bars is omitted and reported; this prevents a
+    resampler from fabricating an OHLC candle across a session or data gap.
+    """
+    target_timeframe = normalize_timeframe(target_timeframe)
+    if target_timeframe == "5m":
+        return validate_candles(m5_frame, "5m")
+    factor = {"15m": 3, "1h": 12}[target_timeframe]
+    m5, _ = validate_candles(m5_frame, "5m")
+    if m5.empty:
+        return _empty_frame(), {"rows": 0, "incomplete_groups": []}
+    bucket = m5.index.floor(target_timeframe)
+    rows = []
+    incomplete = []
+    for stamp, group in m5.groupby(bucket):
+        group = group.sort_index()
+        expected = pd.date_range(stamp, periods=factor, freq="5min", tz="UTC")
+        if len(group) != factor or not group.index.equals(expected):
+            incomplete.append({"timestamp": stamp.isoformat(), "observed": len(group), "expected": factor})
+            continue
+        rows.append({
+            "Datetime": stamp,
+            "Open": float(group.Open.iloc[0]),
+            "High": float(group.High.max()),
+            "Low": float(group.Low.min()),
+            "Close": float(group.Close.iloc[-1]),
+            "Volume": float(group.Volume.sum()) if "Volume" in group.columns else 0.0,
+        })
+    derived = pd.DataFrame(rows)
+    if derived.empty:
+        derived = _empty_frame()
+    else:
+        derived["Datetime"] = pd.to_datetime(derived["Datetime"], utc=True)
+        derived = derived.set_index("Datetime").sort_index()
+    return derived, {"rows": int(len(derived)), "incomplete_groups": incomplete}
