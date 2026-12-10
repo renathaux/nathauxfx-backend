@@ -1,0 +1,57 @@
+{
+  "version": "38.3.0",
+  "status": "READ_ONLY_ASSESSMENT_COMPLETE",
+  "production_mutations": false,
+  "workspace": {
+    "id": "tea-d7k6c4a8qa3s739b7j70",
+    "confirmed": true
+  },
+  "active_render_service": {
+    "id": "srv-d7lbh1jbc2fs73bcppg0",
+    "name": "nathauxfx-backend",
+    "runtime": "image",
+    "image": "ghcr.io/renathaux/nathauxfx-backend@sha256:4586028f8a434c5caab99d6f656cf9c6da34827fa6f3c6f8dc26931485c08c47",
+    "url": "https://flowsignal-backend-3.onrender.com",
+    "plan": "free",
+    "region": "oregon",
+    "auto_deploy": "yes",
+    "health_check_path": "",
+    "active_backend_git_sha": "70de4d87c0591d5e479f50dfcec5f5ff3f028c11",
+    "active_build_identity": "248d30930de6bdda9e5e758fe5cfa1d99c42a1a283858b8c23d6c7215ede5ec6",
+    "active_source_manifest_sha256": "14f3a04382caa1be1785eaf9193f72a29bfef236cf8d075d8c94a88b249852ee",
+    "public_health": {
+      "operating_mode": "research-only",
+      "trading_recovery_started": false,
+      "order_execution_available": false,
+      "persisted_trading_preferences_restored": false,
+      "live_quotes_available": false
+    },
+    "personal_health": {
+      "http_status": 423,
+      "detail": "RESEARCH_ONLY_EXECUTION_DISABLED"
+    },
+    "environment_key_presence_checked": true,
+    "environment_values_exposed": false
+  },
+  "other_render_services": {
+    "Flowsignal-backend": "suspended",
+    "Flowsignal-backend-1": "suspended / historical build failed",
+    "Flowsignal-backend-2": "suspended / historical build failed"
+  },
+  "neon_baseline": {
+    "project_id": "twilight-leaf-85639644",
+    "branch_id": "br-solitary-frog-axwtcx3x",
+    "migration": "20261010_0031",
+    "backup_sha256": "7cb79745bcec5f38129accfa7547814d1b9bfaba41998916a8373d35f954c0c2"
+  },
+  "recovery_assessment": {
+    "legacy_manifest_bypass_safe": false,
+    "personal_recovery_mode_feasible": true,
+    "personal_recovery_mode_verified": false,
+    "required_mode": "personal-recovery-v1",
+    "failure_mode": "READ_ONLY_QUARANTINED",
+    "entry_authorization": "explicit owner authorization after reconciliation",
+    "live_auto_default": false
+  },
+  "next_step": "Implement and test additive personal-recovery-v1 against an isolated Neon restore and cTrader demo account before any staging deployment."
+}
