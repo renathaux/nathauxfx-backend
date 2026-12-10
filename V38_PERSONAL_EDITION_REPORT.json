@@ -43,7 +43,7 @@
     "isolated_event_count": 5690,
     "isolated_oauth_count": 1,
     "route_allowlist_checked": true,
-    "comparison_html_sha256": "5189c1b342fe54daaac9dbc82b93197310da0bd2edc42c8917dcb307aad5ebb3",
+    "comparison_html_sha256": "254fbcda19bf65045ffc448344b1bee6ec5b4fa83adc988948817a0d547f6783",
     "cold_process_peak_rss_bytes": {
       "legacy": 173572096,
       "personal": 175456256,
