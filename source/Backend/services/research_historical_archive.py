@@ -304,7 +304,10 @@ def derive_from_m5(m5_frame: pd.DataFrame, target_timeframe: str):
     m5, _ = validate_candles(m5_frame, "5m")
     if m5.empty:
         return _empty_frame(), {"rows": 0, "incomplete_groups": []}
-    bucket = m5.index.floor(target_timeframe)
+    # The public label is ``15m`` but pandas 3.x interprets ``m`` as a
+    # month-end offset in floor(); use an explicit minute alias.
+    floor_frequency = {"15m": "15min", "1h": "1h"}[target_timeframe]
+    bucket = m5.index.floor(floor_frequency)
     rows = []
     incomplete = []
     for stamp, group in m5.groupby(bucket):
