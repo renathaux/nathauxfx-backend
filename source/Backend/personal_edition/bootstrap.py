@@ -33,6 +33,7 @@ _ALLOWED_EXACT = {
     "/personal/health", "/personal/status", "/personal/accounts", "/personal/select-account", "/personal/strategy",
     "/personal/recovery-status", "/personal/recovery-authorize",
     "/personal/performance", "/personal/backtest",
+    "/strategy-lab/replay",
     "/personal/manual-order", "/personal/close-trade", "/personal/modify-trade",
     "/personal/live-auto",
     "/personal-assets/{asset_name}",
@@ -52,6 +53,7 @@ _PERSONAL_REPLACED_PATHS = {
     "/ctrader/accounts/refresh", "/ctrader/disconnect",
     "/ctrader/accounts/active", "/ctrader/accounts/forget", "/ctrader/accounts/clear",
     "/connect-ctrader", "/refresh-ctrader-accounts", "/disconnect-ctrader",
+    "/strategy-lab/replay",
 }
 
 

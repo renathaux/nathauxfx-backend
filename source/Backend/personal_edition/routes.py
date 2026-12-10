@@ -15,6 +15,34 @@ from services import active_strategy_config_service as active
 router = APIRouter(tags=["personal-edition"])
 
 
+@router.post("/strategy-lab/replay")
+def personal_strategy_lab_replay(payload: dict, request: Request):
+    """Owner-gated, analysis-only replay for the preserved Strategy Lab page."""
+    require_owner(request)
+    try:
+        from services.strategy_lab import run_replay
+        symbol = str(payload.get("symbol") or "EURUSD").upper()
+        strategy = str(payload.get("strategy") or "baseline_v1")
+        start = datetime.fromisoformat(str(payload["start"]).replace("Z", "+00:00"))
+        end_value = payload.get("end")
+        end = (
+            datetime.fromisoformat(str(end_value).replace("Z", "+00:00"))
+            if end_value else None
+        )
+        if start.tzinfo is None or (end is not None and end.tzinfo is None):
+            raise ValueError("timezone is required")
+        if end is not None and end <= start:
+            raise ValueError("end must be after start")
+        result = run_replay(symbol, strategy, start, end)
+        return {"ok": True, "personal_edition": True, **result}
+    except KeyError as exc:
+        raise HTTPException(status_code=422, detail=f"missing field: {exc.args[0]}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"PERSONAL_REPLAY_UNAVAILABLE: {type(exc).__name__}") from exc
+
+
 @router.get("/fundamentals/insight")
 def personal_fundamental_insight(request: Request, symbol: str = "EURUSD", refresh: bool = False):
     """Owner-readable fundamental insight retained from the original app."""
