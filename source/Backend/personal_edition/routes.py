@@ -23,6 +23,7 @@ _PERSONAL_PANEL_EVAL_DATA = None
 _PERSONAL_PANEL_EVAL_AT = 0.0
 _PERSONAL_PANEL_EVAL_ERROR = None
 _PERSONAL_PANEL_EVAL_TTL_SECONDS = 12.0
+_PERSONAL_PANEL_EVAL_THREAD = None
 
 
 def _personal_json_safe(value):
@@ -62,9 +63,33 @@ def _personal_json_safe(value):
     return str(value)
 
 
+def _run_personal_strategy_evaluation():
+    """Refresh the real evaluator off the HTTP request path."""
+    global _PERSONAL_PANEL_EVAL_DATA, _PERSONAL_PANEL_EVAL_AT
+    global _PERSONAL_PANEL_EVAL_ERROR, _PERSONAL_PANEL_EVAL_THREAD
+    try:
+        import api
+        data = api.calculate_fresh_panel_data(
+            "personal_dashboard",
+            force_refresh=True,
+        )
+        if not isinstance(data, dict):
+            raise ValueError("strategy evaluator returned no panel")
+        with _PERSONAL_PANEL_EVAL_LOCK:
+            _PERSONAL_PANEL_EVAL_DATA = data
+            _PERSONAL_PANEL_EVAL_AT = time.time()
+            _PERSONAL_PANEL_EVAL_ERROR = None
+    except Exception as exc:
+        with _PERSONAL_PANEL_EVAL_LOCK:
+            _PERSONAL_PANEL_EVAL_ERROR = f"{type(exc).__name__}: {exc}"
+    finally:
+        with _PERSONAL_PANEL_EVAL_LOCK:
+            _PERSONAL_PANEL_EVAL_THREAD = None
+
+
 def _personal_strategy_panel_snapshot():
-    """Evaluate the real closed-candle strategy without authorizing orders."""
-    global _PERSONAL_PANEL_EVAL_DATA, _PERSONAL_PANEL_EVAL_AT, _PERSONAL_PANEL_EVAL_ERROR
+    """Start/serve a real closed-candle evaluation without blocking HTTP."""
+    global _PERSONAL_PANEL_EVAL_THREAD
     now = time.time()
     with _PERSONAL_PANEL_EVAL_LOCK:
         if (
@@ -72,23 +97,16 @@ def _personal_strategy_panel_snapshot():
             and now - _PERSONAL_PANEL_EVAL_AT < _PERSONAL_PANEL_EVAL_TTL_SECONDS
         ):
             return _PERSONAL_PANEL_EVAL_DATA, "live_strategy_evaluation_cache"
-        try:
-            import api
-            data = api.calculate_fresh_panel_data(
-                "personal_dashboard",
-                force_refresh=True,
+        if _PERSONAL_PANEL_EVAL_THREAD is None:
+            _PERSONAL_PANEL_EVAL_THREAD = threading.Thread(
+                target=_run_personal_strategy_evaluation,
+                name="personal-strategy-evaluator",
+                daemon=True,
             )
-            if not isinstance(data, dict):
-                raise ValueError("strategy evaluator returned no panel")
-            _PERSONAL_PANEL_EVAL_DATA = data
-            _PERSONAL_PANEL_EVAL_AT = now
-            _PERSONAL_PANEL_EVAL_ERROR = None
-            return data, "live_strategy_evaluation"
-        except Exception as exc:
-            _PERSONAL_PANEL_EVAL_ERROR = f"{type(exc).__name__}: {exc}"
-            if isinstance(_PERSONAL_PANEL_EVAL_DATA, dict):
-                return _PERSONAL_PANEL_EVAL_DATA, "live_strategy_evaluation_stale"
-            return None, "unavailable"
+            _PERSONAL_PANEL_EVAL_THREAD.start()
+        if isinstance(_PERSONAL_PANEL_EVAL_DATA, dict):
+            return _PERSONAL_PANEL_EVAL_DATA, "live_strategy_evaluation_stale"
+        return None, "evaluation_pending"
 
 
 @router.post("/strategy-lab/replay")
@@ -371,8 +389,15 @@ def personal_panel_data():
             except (TypeError, ValueError):
                 pass
         plan.setdefault("signal", "WAIT")
-        plan.setdefault("signal_text", "WAIT (personal read-only runtime)")
+        plan.setdefault("signal_text", "WAIT (strategy evaluation pending)")
         plan.setdefault("market_condition", "DISPLAY_ONLY")
+        if evaluation_source == "evaluation_pending":
+            plan["signal_data_source"] = {
+                "available": False,
+                "candle_source": "evaluation_pending",
+                "reason": "strategy evaluation is running from cTrader closed candles",
+            }
+            plan["blocked_reason"] = "STRATEGY_EVALUATION_PENDING"
     # The evaluator already carries the exact closed cTrader frames used by
     # the strategy. Do not replace them with the older display-only cache.
     data["candles"] = data.get("candles") if isinstance(data.get("candles"), dict) else {}
@@ -383,6 +408,7 @@ def personal_panel_data():
         "strategy_evaluation_source": evaluation_source,
         "strategy_evaluated_at": _PERSONAL_PANEL_EVAL_AT or None,
         "strategy_evaluation_error": _PERSONAL_PANEL_EVAL_ERROR,
+        "strategy_evaluation_pending": evaluation_source == "evaluation_pending",
         "quote_source": quote_result.get("source"),
         "quote_health": quote_result.get("live_price_health"),
         "live_prices": prices,
