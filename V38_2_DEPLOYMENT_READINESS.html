@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>NathauxFX V38.2 Deployment Readiness</title>
+  <style>
+    :root{color-scheme:light;--ink:#172033;--muted:#5c677c;--line:#dfe5ee;--blue:#2e61d3;--ok:#15803d;--warn:#a16207;--bad:#b42318}body{font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;max-width:1100px;margin:0 auto;padding:28px;color:var(--ink);background:#f7f9fc}h1{margin-bottom:4px}h2{margin-top:30px}.sub{color:var(--muted)}.badge{display:inline-block;padding:4px 9px;border-radius:999px;background:#fff3d6;color:var(--warn);font-weight:700}.card{background:white;border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 2px 8px #1720330b}table{width:100%;border-collapse:collapse;background:white}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-size:13px}.pass{color:var(--ok);font-weight:700}.block{color:var(--bad);font-weight:700}.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;word-break:break-all}details{margin:8px 0}summary{cursor:pointer;font-weight:650}.small{font-size:13px;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <h1>NathauxFX V38.2 deployment readiness</h1>
+  <div class="sub">Native Python Render candidate · Neon Free retained · no production mutations</div>
+  <p><span class="badge">PREPARED, NOT DEPLOYED — EXTERNAL EVIDENCE BLOCKER</span></p>
+
+  <div class="card"><strong>Decision:</strong> the personal runtime is ready for a controlled staging deployment, but not for production approval. The Render candidate is schema-valid and the isolated safety suite passes. Recovery remains fail-closed because the accepted cutover manifest and transported checkpoint evidence are absent. The Render workspace also requires explicit confirmation before read-only service inspection.</div>
+
+  <h2>Candidate</h2>
+  <table><tr><th>Item</th><th>Value</th></tr>
+    <tr><td>Branch</td><td class="code">codex/v38.1-lightweight</td></tr>
+    <tr><td>Parent</td><td class="code">0f80333</td></tr>
+    <tr><td>Runtime</td><td>Render native Python; <span class="code">harness/native/start-personal.sh</span></td></tr>
+    <tr><td>Health check</td><td><span class="code">/personal/health</span></td></tr>
+    <tr><td>Deploy safety</td><td>Automatic deploy off; LIVE Auto and Paper Auto defaults off</td></tr>
+    <tr><td>Blueprint validation</td><td class="pass">PASS — 0 JSON-schema errors</td></tr>
+  </table>
+
+  <h2>Verification</h2>
+  <table><tr><th>Area</th><th>Result</th><th>Boundary</th></tr>
+    <tr><td>Personal/readiness suite</td><td class="pass">7 passed</td><td>Owner auth, CSRF, route policy, assets, replay gates and safe blueprint defaults in isolated fixture</td></tr>
+    <tr><td>Recovery/adoption suite</td><td class="pass">92 passed, 10 skipped</td><td>Fail-closed startup and legacy-adoption behavior</td></tr>
+    <tr><td>Compile/syntax</td><td class="pass">PASS</td><td>Python, JavaScript, shell; diff check clean</td></tr>
+    <tr><td>Responsive UI</td><td class="pass">Captured</td><td>Mobile and desktop login shells visibly rendered; no production login performed</td></tr>
+  </table>
+
+  <h2>Functional status</h2>
+  <table><tr><th>Capability</th><th>Status</th></tr>
+    <tr><td>Private owner login and auth isolation</td><td class="pass">PASS in isolated fixture</td></tr>
+    <tr><td>Manual order, auto controls, emergency safety gates</td><td>Owner/CSRF gates pass; broker submission not exercised</td></tr>
+    <tr><td>EURUSD/XAUUSD charts and history</td><td>Route contract retained; live Render/Neon read not exercised</td></tr>
+    <tr><td>cTrader, account balance/equity</td><td class="block">NOT VERIFIED — requires staging credentials and selected Render service</td></tr>
+    <tr><td>Paper trading, backtest/replay, strategy update</td><td>Input/owner gates pass; end-to-end provider path not exercised</td></tr>
+  </table>
+
+  <h2>Recovery and infrastructure blockers</h2>
+  <div class="card"><p><strong class="block">RECOVERY_BLOCKED</strong> remains the correct state. The owner attempt reports <span class="code">RECOVERY_CHECKPOINT_READ_FAILED</span>; <span class="code">accepted_manifest_hash</span> is null. Database checkpoint-head metadata exists, but the checkout contains no operator-provisioned <span class="code">.cutover/&lt;digest&gt;.json</span>, transported state files, or <span class="code">.recovery-generations</span> evidence. The startup reader deliberately refuses to invent authority.</p><p>The free Render filesystem is ephemeral. The candidate’s <span class="code">/tmp/nathauxfx-state</span> path is suitable only for a smoke test; durable recovery across restart needs a verified package or a reviewed persistent-state design.</p></div>
+  <p>Neon production facts are preserved: migration <span class="code">20261010_0031</span>, 46 tables, 176,173 candles, 5,690 indicator events, one cTrader OAuth row, and LIVE Auto off. The verified dump remains at the path recorded in the JSON report (SHA-256 <span class="code">7cb79745bcec5f38129accfa7547814d1b9bfaba41998916a8373d35f954c0c2</span>).</p>
+
+  <h2>Required next actions</h2>
+  <ol><li>Confirm Render workspace <span class="code">tea-d7k6c4a8qa3s739b7j70</span> for read-only inspection.</li><li>Restore the independently verified recovery/cutover bundle and exact manifest SHA in staging, or approve a new broker-backed recovery procedure.</li><li>Run staging checks against Neon Free, then review rollback evidence before any production approval.</li></ol>
+  <p class="small">No deployment, subscription change, database DDL, table deletion, OAuth modification, or broker order was performed.</p>
+</body>
+</html>

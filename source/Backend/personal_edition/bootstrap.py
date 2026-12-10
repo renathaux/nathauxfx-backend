@@ -88,7 +88,7 @@ def create_app() -> FastAPI:
     app.title = "NathauxFX Personal"
     app.description = "Private single-owner trading and research workspace."
     app.state.personal_edition = True
-    app.state.personal_edition_version = "38.0.0"
+    app.state.personal_edition_version = "38.2.0"
     _app = app
     return app
 

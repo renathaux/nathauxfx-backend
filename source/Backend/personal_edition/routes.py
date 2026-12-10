@@ -17,7 +17,7 @@ router = APIRouter(tags=["personal-edition"])
 
 @router.get("/personal/health")
 def personal_health():
-    return {"ok": True, "personal_edition": True, "version": "38.0.0"}
+    return {"ok": True, "personal_edition": True, "version": "38.2.0"}
 
 
 @router.get("/personal/status")

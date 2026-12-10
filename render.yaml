@@ -1,0 +1,38 @@
+version: "1"
+services:
+  - type: web
+    name: nathauxfx-personal-v38-2-candidate
+    runtime: python
+    plan: free
+    branch: codex/v38.1-lightweight
+    buildCommand: pip install -r source/Backend/requirements.txt
+    startCommand: ./harness/native/start-personal.sh
+    healthCheckPath: /personal/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: PERSONAL_OWNER_EMAIL
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: CTRADER_CLIENT_ID
+        sync: false
+      - key: CTRADER_CLIENT_SECRET
+        sync: false
+      - key: CTRADER_OAUTH_REDIRECT_URI
+        sync: false
+      - key: CTRADER_ENV
+        value: demo
+      - key: MARKET_DATA_SOURCE
+        value: ctrader
+      - key: PYTHON_DOTENV_DISABLED
+        value: "true"
+      - key: PAPER_AUTO_TRADE_ENABLED
+        value: "false"
+      - key: LIVE_AUTO_TRADE_ENABLED
+        value: "false"
+      - key: FLOWSIGNAL_STATE_ROOT
+        value: /tmp/nathauxfx-state
+      - key: FLOWSIGNAL_CACHE_ROOT
+        value: /tmp/nathauxfx-cache

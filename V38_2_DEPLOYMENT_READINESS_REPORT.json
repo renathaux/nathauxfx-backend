@@ -1,0 +1,95 @@
+{
+  "version": "38.2.0",
+  "status": "PREPARED_NOT_DEPLOYED_BLOCKED_EXTERNAL_EVIDENCE",
+  "branch": "codex/v38.1-lightweight",
+  "parent_commit": "0f80333",
+  "production_mutations": false,
+  "database_mutations": false,
+  "live_auto": false,
+  "neon": {
+    "project": "flowsignal-db",
+    "project_id": "twilight-leaf-85639644",
+    "branch": "production",
+    "branch_id": "br-solitary-frog-axwtcx3x",
+    "migration": "20261010_0031",
+    "plan": "free",
+    "tables": 46,
+    "historical_candles": 176173,
+    "indicator_events": 5690,
+    "users": 4,
+    "ctrader_oauth_rows": 1,
+    "recovery_checkpoint_heads": 6,
+    "verified_backup": {
+      "path": "/Users/nathauxfx/Library/Application Support/NathauxFX/private-backups/v37_8/2026-12-10/flowsignal-db-production-20261210.dump",
+      "sha256": "7cb79745bcec5f38129accfa7547814d1b9bfaba41998916a8373d35f954c0c2",
+      "september_9_snapshot_preserved": true
+    }
+  },
+  "candidate": {
+    "blueprint": "render.yaml",
+    "launcher": "harness/native/start-personal.sh",
+    "runtime": "python",
+    "health_path": "/personal/health",
+    "auto_deploy": false,
+    "database": "existing Neon DATABASE_URL",
+    "paper_auto_default": false,
+    "live_auto_default": false,
+    "state_root": "/tmp/nathauxfx-state",
+    "cache_root": "/tmp/nathauxfx-cache",
+    "render_cli_available": false,
+    "render_schema_errors": 0,
+    "file_sha256": {
+      "render.yaml": "4dc05518f1ab717b05e885996a31111de5ec526c6844fd6e8fd07a45ccc641b7",
+      "harness/native/start-personal.sh": "fddd897c668d3076e5d1c85fde97b6f933ddc866270e16347d1f52d828270586",
+      "source/Backend/tests/personal_edition/test_v38_2_readiness.py": "1798fffb1a44a7a16c1c38e2fc2394b34b0c2561447bbc332de4419720b7cc8f"
+    }
+  },
+  "verification": {
+    "personal_and_readiness_tests": {"passed": 7, "failed": 0, "warnings": 1},
+    "recovery_and_adoption_tests": {"passed": 92, "failed": 0, "skipped": 10, "warnings": 6},
+    "python_compile": "PASS",
+    "javascript_syntax": "PASS",
+    "shell_syntax": "PASS",
+    "git_diff_check": "PASS",
+    "isolated_restore_and_factory": "PASS",
+    "render_blueprint_schema": "PASS (0 errors)",
+    "browser_previews": ["mobile login shell", "desktop Safari login shell"]
+  },
+  "functional_matrix": {
+    "private_owner_login": "PASS in isolated fixture; production credentials not exercised",
+    "authentication_isolation": "PASS: wrong owner rejected; mutation routes require owner and CSRF",
+    "dashboard_desktop_mobile": "PASS visual shell; backend staging not exercised",
+    "eurusd_xauusd_charts": "ROUTE CONTRACT ONLY; live candles not exercised",
+    "ctrader_connectivity": "NOT VERIFIED",
+    "account_balance_equity": "NOT VERIFIED",
+    "historical_candle_retrieval": "NOT VERIFIED against Render/Neon runtime",
+    "manual_trading": "AUTH/CSRF GATE PASS; broker submission not exercised",
+    "paper_trading": "SAFE DEFAULTS PASS; provider path not exercised",
+    "backtest_replay": "INPUT/OWNER GATES PASS; live account snapshot not exercised",
+    "single_strategy_updates": "OWNER/CSRF GATE PASS",
+    "risk_and_emergency_stop": "LEGACY SAFE EXECUTOR RETAINED; end-to-end staging not exercised"
+  },
+  "recovery": {
+    "phase": "RECOVERY_BLOCKED",
+    "conflict_reason": "RECOVERY_CHECKPOINT_READ_FAILED",
+    "accepted_manifest_hash": null,
+    "owner_attempt_epoch": 8,
+    "latest_bootstrap_epoch": 188,
+    "cutover_manifest_present_in_checkout": false,
+    "recovery_generations_present_in_checkout": false,
+    "action": "restore independently verified operator cutover evidence; do not fabricate or clear phase manually"
+  },
+  "render": {
+    "workspace_id": "tea-d7k6c4a8qa3s739b7j70",
+    "workspace_confirmation": "PENDING_USER_CONFIRMATION",
+    "services_inspected": false,
+    "deployment_triggered": false,
+    "free_plan_ephemeral_filesystem": true,
+    "operational_blocker": "durable recovery state cannot rely on /tmp across restart"
+  },
+  "artifacts": {
+    "plan": "V38_2_DEPLOYMENT_READINESS_PLAN.md",
+    "html": "V38_2_DEPLOYMENT_READINESS.html",
+    "test": "source/Backend/tests/personal_edition/test_v38_2_readiness.py"
+  }
+}
