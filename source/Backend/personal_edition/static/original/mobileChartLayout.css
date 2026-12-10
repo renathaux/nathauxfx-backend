@@ -1,0 +1,69 @@
+/* Mobile chart layout: the chart host fills the card; Lightweight Charts owns its internal canvas geometry. */
+.chart-card {
+  min-height: 0;
+  padding: 6px 0 !important;
+  grid-template-rows: 28px 18px minmax(0, 1fr) 30px !important;
+  overflow: hidden;
+}
+
+.chart-toolbar,
+.chart-title,
+.tf-row {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+#mobileChart.chart {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  overflow: hidden !important;
+  background: #06101b;
+}
+
+/* IMPORTANT: do not force width/height on Lightweight Charts' generated table/canvas.
+   The library calculates those pieces itself. Forcing each child to 100% creates the
+   empty strip on the right and makes the visible plot look like a second inset card. */
+#mobileChart > div {
+  margin: 0 !important;
+}
+
+#mobileChart canvas {
+  display: block;
+}
+
+.tf-row {
+  position: relative;
+  z-index: 2;
+  margin-top: 0;
+  background: #06101b;
+}
+
+@media (max-height: 820px) {
+  .mobile-app {
+    grid-template-rows: 40px 50px 38px 92px 112px minmax(220px, 1fr) 56px 56px !important;
+    gap: 5px !important;
+  }
+
+  .chart-card {
+    grid-template-rows: 28px 18px minmax(0, 1fr) 30px !important;
+  }
+}
+
+@media (max-height: 700px) {
+  .mobile-app {
+    grid-template-rows: 38px 46px 36px 86px 104px minmax(205px, 1fr) 52px 52px !important;
+    gap: 4px !important;
+  }
+
+  .chart-card {
+    grid-template-rows: 26px 16px minmax(0, 1fr) 28px !important;
+  }
+}

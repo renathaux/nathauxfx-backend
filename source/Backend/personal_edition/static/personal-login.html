@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>NathauxFX · Private Login</title>
+  <link rel="stylesheet" href="/personal-assets/style.css">
+  <style>
+    body{min-height:100vh;display:grid;place-items:center;background:#020812;color:#eaf3ff}
+    .login-shell{width:min(430px,calc(100vw - 32px));padding:34px;border:1px solid #1c4f7f;border-radius:20px;background:linear-gradient(180deg,#081624,#05101c);box-shadow:0 24px 80px #0008}
+    .login-brand{font-size:24px;font-weight:800;letter-spacing:-.02em}.login-brand span{margin-left:8px;padding:4px 8px;border:1px solid #1688ff;border-radius:999px;color:#79baff;font-size:10px;letter-spacing:.16em}
+    h1{margin:28px 0 8px;font-size:30px}.copy{margin:0 0 24px;color:#93a9c1;line-height:1.5}.form{display:grid;gap:16px}.field{display:grid;gap:7px;color:#a9bbce;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}.field input{width:100%;padding:13px 14px;border:1px solid #244866;border-radius:10px;background:#07111e;color:#eef6ff;outline:none;font:inherit}.field input:focus{border-color:#1688ff;box-shadow:0 0 0 3px #1688ff22}.submit{margin-top:4px;padding:13px;border:0;border-radius:10px;background:#087df2;color:#fff;font-weight:800;cursor:pointer}.submit:disabled{opacity:.55;cursor:wait}.error{min-height:20px;margin:12px 0 0;color:#ff7474;font-size:12px}.back{display:block;margin-top:18px;color:#69adff;text-align:center;text-decoration:none;font-size:13px}
+  </style>
+</head>
+<body>
+  <main class="login-shell">
+    <div class="login-brand">NathauxFX <span>PERSONAL</span></div>
+    <h1>Private trading workspace</h1>
+    <p class="copy">Single-owner access. Use your existing NathauxFX password.</p>
+    <form id="owner-login" class="form" autocomplete="on">
+      <label class="field">Email<input id="owner-email" name="email" type="email" autocomplete="username" required></label>
+      <label class="field">Password<input id="owner-password" name="password" type="password" autocomplete="current-password" required></label>
+      <button id="owner-submit" class="submit" type="submit">Log in</button>
+    </form>
+    <p id="owner-error" class="error" role="alert"></p>
+    <a class="back" href="/">Back to NathauxFX home</a>
+  </main>
+  <script>
+  (() => {
+    const form = document.getElementById('owner-login');
+    const email = document.getElementById('owner-email');
+    const password = document.getElementById('owner-password');
+    const submit = document.getElementById('owner-submit');
+    const error = document.getElementById('owner-error');
+    const tabPrefix = 'flowsignal-tab:';
+    email.value = 'flowsignal.contact@gmail.com';
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault(); error.textContent = ''; submit.disabled = true;
+      try {
+        const response = await fetch('/auth/login', {
+          method: 'POST', credentials: 'same-origin',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({email: email.value.trim().toLowerCase(), password: password.value})
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+        const token = String(data.session_token || '').trim();
+        if (!token) throw new Error('SESSION_TOKEN_MISSING');
+        const tabId = (String(window.name || '').startsWith(tabPrefix)
+          ? String(window.name).slice(tabPrefix.length)
+          : (crypto.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`));
+        window.name = `${tabPrefix}${tabId}`;
+        sessionStorage.setItem('flowsignal_tab_role', 'admin');
+        sessionStorage.removeItem('flowsignal_tab_signed_out');
+        localStorage.setItem('flowsignal_role', 'admin');
+        localStorage.setItem('flowsignal_session_token', token);
+        localStorage.setItem('flowsignal_access', JSON.stringify({granted:true,time:Date.now()}));
+        localStorage.setItem(`flowsignal_tab_admin_session:${tabId}`, JSON.stringify({token}));
+        sessionStorage.setItem('flowsignal_csrf_token', String(data.csrf_token || ''));
+        window.location.replace('/app');
+      } catch (err) {
+        error.textContent = String(err?.message || 'Authentication failed').replaceAll('_',' ');
+      } finally { submit.disabled = false; }
+    });
+  })();
+  </script>
+</body>
+</html>

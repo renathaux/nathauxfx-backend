@@ -329,12 +329,49 @@ def personal_status(request: Request):
 
 @router.get("/personal/accounts")
 def personal_accounts(request: Request):
+    """Return the single account admitted by Personal Recovery V1.
+
+    The previous implementation delegated to ``api.fetch_ctrader_accounts``.
+    That is the commercial account synchronizer and it requires an admitted
+    legacy checkpoint producer.  Personal Edition intentionally does not use
+    that runtime; calling it here turned a successful owner login into a 500
+    when the dashboard loaded its account selector.  The personal runtime has
+    already authenticated and reconciled the selected broker account, so use
+    that bounded observation as the authoritative single-owner account list.
+    """
     require_owner(request)
-    import api
-    result = api.fetch_ctrader_accounts(refresh=False)
-    if not isinstance(result, dict):
-        raise HTTPException(status_code=503, detail="CTRADER_ACCOUNT_LIST_UNAVAILABLE")
-    return {"ok": bool(result.get("ok", True)), **result}
+    runtime = _personal_recovery_runtime()
+    if runtime is None:
+        raise HTTPException(status_code=503, detail="PERSONAL_RECOVERY_V1_NOT_READY")
+    outcome = runtime.result()
+    account = outcome.account or {}
+    account_id = str(account.get("account_id") or "").strip()
+    if outcome.status != "MANAGEMENT_READY" or not account_id:
+        raise HTTPException(
+            status_code=423,
+            detail=outcome.reason or "PERSONAL_RECOVERY_READ_ONLY_QUARANTINE",
+        )
+    environment = str(account.get("environment") or "demo").lower()
+    row = {
+        "account_id": account_id,
+        "id": account_id,
+        "env": environment,
+        "mode": environment,
+        "environment": environment,
+        "balance": account.get("balance"),
+        "equity": account.get("equity"),
+        "is_active": True,
+        "authorized": True,
+        "read_only": True,
+    }
+    return {
+        "ok": True,
+        "personal_edition": True,
+        "source": "personal_recovery_v1",
+        "active_account_id": account_id,
+        "active_account_env": environment,
+        "accounts": [row],
+    }
 
 
 @router.post("/personal/select-account")
@@ -343,31 +380,32 @@ def personal_select_account(payload: dict, request: Request):
     account_id = str(payload.get("account_id") or "").strip()
     if not account_id:
         raise HTTPException(status_code=422, detail="ACCOUNT_ID_REQUIRED")
-    import api
-    from ctrader_connector import get_active_ctrader_account_env, get_active_ctrader_account_id
-    previous = (str(get_active_ctrader_account_id() or ""), str(get_active_ctrader_account_env() or ""))
-    result = api.switch_ctrader_account_with_studio_management(
-        account_id,
-        confirmed=bool(payload.get("confirmed")),
-    )
-    if not result.get("ok"):
-        if result.get("confirmation_required"):
-            raise HTTPException(status_code=409, detail=result.get("reason"))
-        raise HTTPException(status_code=423, detail=result.get("reason") or "ACCOUNT_SELECTION_FAILED")
-    current = (str(get_active_ctrader_account_id() or ""), str(get_active_ctrader_account_env() or ""))
-    if current != previous:
-        try:
-            api.live_auto_toggle({
-                "enabled": False,
-                "source": "personal_account_switch",
-                "updated_by": "personal_owner",
-            })
-        except Exception as exc:
-            raise HTTPException(status_code=503, detail="ACCOUNT_SWITCH_AUTO_DISABLE_FAILED") from exc
-        runtime = _personal_recovery_runtime()
-        if runtime is not None:
-            runtime.revoke_entries(reason="ACCOUNT_SELECTION_CHANGED")
-    return {"ok": True, "account": result.get("live_account"), "auto_enabled": False}
+    runtime = _personal_recovery_runtime()
+    if runtime is None:
+        raise HTTPException(status_code=503, detail="PERSONAL_RECOVERY_V1_NOT_READY")
+    outcome = runtime.result()
+    account = outcome.account or {}
+    active_id = str(account.get("account_id") or "").strip()
+    if outcome.status != "MANAGEMENT_READY" or not active_id:
+        raise HTTPException(status_code=423, detail=outcome.reason or "PERSONAL_RECOVERY_READ_ONLY_QUARANTINE")
+    if account_id != active_id:
+        raise HTTPException(status_code=409, detail="PERSONAL_ACCOUNT_SELECTION_FIXED")
+    # A single-account selection is a safe no-op.  It must never call the
+    # legacy multi-account synchronizer, and Auto Trading remains disabled.
+    return {
+        "ok": True,
+        "personal_edition": True,
+        "source": "personal_recovery_v1",
+        "account": {
+            "account_id": active_id,
+            "env": str(account.get("environment") or "demo").lower(),
+            "mode": str(account.get("environment") or "demo").lower(),
+            "balance": account.get("balance"),
+            "equity": account.get("equity"),
+            "read_only": True,
+        },
+        "auto_enabled": False,
+    }
 
 
 @router.get("/personal/strategy")
@@ -400,6 +438,121 @@ def personal_performance(request: Request):
         active_trades=data.get("active_trades"),
         floating_pnl=data.get("floating_pnl", 0),
     )
+
+
+# Compatibility aliases used by the preserved original dashboard.  They all
+# terminate in the personal owner/recovery-gated handlers above; none reopens
+# public registration, multi-user management, Strategy Studio, or Paper Auto.
+@router.get("/performance/summary")
+def personal_performance_compat(request: Request):
+    return personal_performance(request)
+
+
+@router.get("/auto-trade-status")
+def personal_auto_trade_status(request: Request):
+    require_owner(request)
+    import api
+    return {
+        "ok": True,
+        "enabled": False,
+        "live": False,
+        "paper": False,
+        "read_only": True,
+        "personal_edition": True,
+        "reason": "PERSONAL_AUTO_TRADING_OFF",
+        "recovery": _personal_recovery_snapshot(),
+        "runtime": getattr(api, "LIVE_AUTO_TRADE_ENABLED", {}),
+    }
+
+
+@router.get("/market-data-source")
+def personal_market_data_source(request: Request):
+    require_owner(request)
+    return {
+        "ok": True,
+        "source": os.getenv("MARKET_DATA_SOURCE", "ctrader"),
+        "personal_edition": True,
+        "read_only": True,
+    }
+
+
+@router.get("/strategy/settings")
+def personal_strategy_settings_compat(request: Request):
+    require_owner(request)
+    return {"ok": True, **active.get_active_strategy_settings()}
+
+
+@router.put("/strategy/settings")
+def personal_strategy_settings_update_compat(payload: dict, request: Request):
+    require_owner(request, csrf=True)
+    try:
+        result = active.save_active_strategy_settings(
+            payload, updated_by="personal_edition_owner"
+        )
+    except (ValueError, active.ActiveStrategyConfigError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, **result}
+
+
+@router.post("/strategy/settings/reset")
+def personal_strategy_settings_reset_compat(payload: dict, request: Request):
+    require_owner(request, csrf=True)
+    try:
+        result = active.reset_active_strategy_settings(
+            confirmed=bool(payload.get("confirmed")),
+            updated_by="personal_edition_owner",
+        )
+    except (ValueError, active.ActiveStrategyConfigError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, **result}
+
+
+@router.get("/strategy/settings/history")
+def personal_strategy_settings_history_compat(request: Request, limit: int = Query(default=50, ge=1, le=200)):
+    require_owner(request)
+    # The single strategy has one durable settings source.  The active profile
+    # descriptor is returned as a bounded, explicit history snapshot rather
+    # than exposing the removed multi-strategy audit UI.
+    return {"ok": True, "items": [descriptor()], "limit": limit}
+
+
+@router.post("/execute-trade")
+@router.post("/execute-live-order")
+def personal_execute_order_compat(payload: dict, request: Request):
+    return personal_manual_order(payload, request)
+
+
+@router.post("/close-live-trade")
+def personal_close_trade_compat(payload: dict, request: Request):
+    return personal_close_trade(payload, request)
+
+
+@router.post("/modify-live-position-levels")
+def personal_modify_trade_compat(payload: dict, request: Request):
+    return personal_modify_trade(payload, request)
+
+
+@router.post("/live-auto-toggle")
+def personal_live_auto_compat(payload: dict, request: Request):
+    return personal_live_auto(payload, request)
+
+
+@router.get("/settings/risk")
+def personal_risk_settings_get(request: Request):
+    require_owner(request)
+    from services.risk_service import get_risk_settings
+    return {"ok": True, "risk": get_risk_settings(), "personal_edition": True}
+
+
+@router.post("/settings/risk")
+def personal_risk_settings_post(payload: dict, request: Request):
+    require_owner(request, csrf=True)
+    from services.risk_service import get_risk_settings, update_risk_settings
+    try:
+        risk = update_risk_settings(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=type(exc).__name__) from exc
+    return {"ok": True, "risk": risk, "personal_edition": True}
 
 
 @router.post("/personal/manual-order")

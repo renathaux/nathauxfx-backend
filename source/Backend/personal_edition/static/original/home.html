@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>NathauxFX | Trading Analysis & Automation Software</title>
+  <meta name="description" content="NathauxFX is trading analysis and automation software for EURUSD and Gold, combining market structure, technical signals, fundamental insights, risk controls, cTrader execution through users' own broker accounts, and email signal sharing.">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <link rel="canonical" href="https://nathauxfx.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="NathauxFX | Trading Analysis & Automation Software">
+  <meta property="og:description" content="Analyze EURUSD and Gold, use risk controls, connect your own cTrader broker account for user-authorized automation, and share signals by email.">
+  <meta property="og:url" content="https://nathauxfx.com/">
+  <meta property="og:site_name" content="NathauxFX">
+  <link rel="stylesheet" href="style.css?v=61">
+  <link rel="stylesheet" href="desktop.css?v=1" media="(min-width: 701px)">
+  <link rel="stylesheet" href="phone.css?v=49" media="(max-width: 700px)">
+  <script>
+    (function(){
+      var theme = 'dark';
+      try {
+        var saved = localStorage.getItem('nathauxfx_theme');
+        if (saved === 'light' || saved === 'dark') theme = saved;
+        else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) theme = 'light';
+      } catch (_error) {}
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <link rel="stylesheet" href="theme-auto.css?v=5">
+  <script src="theme-toggle.js?v=2" defer></script>
+  <script src="public-i18n.js?v=1" defer></script>
+  <style>
+    html,body{margin:0;min-height:100%;background:#020812}
+    body{overflow-x:hidden}
+    .trust-section{max-width:1180px;margin:22px auto 0;padding:0 24px 34px;color:#dbe7f7}
+    .trust-card{border:1px solid #1e3d63;background:linear-gradient(180deg,rgba(9,25,45,.96),rgba(5,16,31,.96));border-radius:18px;padding:24px 26px;box-shadow:0 18px 55px rgba(0,0,0,.24)}
+    .trust-card h2{margin:0 0 10px;color:#fff;font-size:24px}.trust-card p{margin:8px 0;line-height:1.65;color:#b8c7da;font-size:15px}
+    .trust-points{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px}
+    .trust-point{border:1px solid #183654;background:#061425;border-radius:13px;padding:15px}.trust-point strong{display:block;color:#4d91ff;font-size:15px;margin-bottom:6px}.trust-point span{font-size:13px;line-height:1.5;color:#aebfd4}
+    .legal-links{display:flex;flex-wrap:wrap;gap:16px;justify-content:center;margin-top:20px;font-size:13px}.legal-links a{color:#8db7ff;text-decoration:none}.legal-links a:hover{text-decoration:underline}
+    .risk-note{margin-top:16px!important;padding-top:16px;border-top:1px solid #17324e;font-size:13px!important;color:#91a5bd!important}
+    .hero-stats{height:auto!important;min-height:122px!important;padding-top:14px!important;padding-bottom:16px!important}
+    .hero-stats>.risk-note{grid-column:1/-1;width:auto;margin:12px 24px 0!important;padding-top:16px!important;text-align:left;line-height:1.55}
+    .hero-stats>.legal-links{grid-column:1/-1;margin-top:14px!important;padding:0 24px 2px!important;border-right:0!important;display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:center!important;gap:16px!important}
+    @media(max-width:800px){.trust-points{grid-template-columns:1fr 1fr}.trust-section{padding:0 15px 28px}}
+    @media(max-width:700px){.hero-stats>.risk-note,.hero-stats>.legal-links{grid-column:1/-1}.hero-stats>.risk-note{margin:10px 10px 0!important}.hero-stats>.legal-links{padding:0 10px 4px!important;gap:12px!important}}
+    @media(max-width:520px){.trust-points{grid-template-columns:1fr}.trust-card{padding:20px}.legal-links{gap:12px}}
+  </style>
+</head>
+<body>
+  <div id="landingPage" class="landing-page landing-pro">
+    <nav class="landing-nav">
+      <div class="landing-logo"><span class="logo-wave">≋</span><span>NathauxFX</span></div>
+      <div class="landing-links">
+        <a href="mailto:renathauxfx@outlook.com">Contact</a>
+        <a href="mailto:flowsignal.contact@gmail.com">Support</a>
+        <a href="https://www.facebook.com/profile.php?id=61569229928465" target="_blank" rel="noopener">Facebook</a>
+      </div>
+      <div class="landing-nav-actions">
+        <select id="landingLang" aria-label="Language"><option value="EN">EN</option><option value="FR">FR</option><option value="ES">ES</option></select>
+        <button id="themeToggle" class="theme-toggle" type="button" role="switch" aria-checked="false" aria-label="Switch to light mode" title="Switch to light mode">
+          <span class="theme-icon theme-icon-sun" aria-hidden="true">☀</span>
+          <span class="theme-toggle-track" aria-hidden="true"><span class="theme-toggle-knob"></span></span>
+          <span class="theme-icon theme-icon-moon" aria-hidden="true">☾</span>
+        </button>
+        <button id="loginBtn" class="landing-login-btn" type="button">Login</button>
+        <button id="signupBtn" class="landing-get-btn" type="button">Get Started</button>
+      </div>
+    </nav>
+
+    <section class="hero-section">
+      <div class="hero-left">
+        <div class="hero-pill"><span>● LIVE</span> Real-time analysis • Risk controls • Built for traders</div>
+        <h1>Smarter Signals.<br><span>Stronger Trades.</span></h1>
+        <p>NathauxFX is trading analysis and automation software for EURUSD and Gold. It combines market structure, technical signals, fundamental insights, risk controls, cTrader execution through your own connected broker account, and email signal sharing.</p>
+        <div class="hero-actions">
+          <button id="heroSignupBtn" class="hero-primary" type="button">Explore Platform →</button>
+          <button id="featuresBtn" class="hero-secondary" type="button">How It Works</button>
+        </div>
+        <div class="hero-badges"><span>⚡ Real-time Alerts</span><span>◎ Rule-Based Analysis</span><span>🛡 Risk Controls</span></div>
+      </div>
+      <div class="hero-right"><img src="dashboard-preview.png" class="hero-dashboard-img" alt="NathauxFX trading dashboard"></div>
+    </section>
+
+    <section id="trust" class="trust-section">
+      <div class="trust-card">
+        <h2>Trading software — not a broker</h2>
+        <p>NathauxFX is an independent software platform for market analysis, signals, risk management and optional trade automation. NathauxFX does not act as a broker and does not accept trading deposits or hold brokerage funds.</p>
+        <p>When automation is enabled, orders are sent to the user's own connected cTrader brokerage account under the permissions the user authorizes. Trading decisions, broker selection and account funding remain under the user's control.</p>
+        <div class="trust-points">
+          <div class="trust-point"><strong>No custody of trading funds</strong><span>Brokerage funds remain with the user's chosen broker.</span></div>
+          <div class="trust-point"><strong>No profit guarantees</strong><span>Markets involve risk and losses are possible.</span></div>
+          <div class="trust-point"><strong>User-controlled automation</strong><span>Automation can be enabled or disabled by the account user.</span></div>
+          <div class="trust-point"><strong>Transparent purpose</strong><span>Analysis, alerts, risk tools, cTrader integration and signal sharing.</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="hero-stats" aria-label="Platform principles">
+      <div><strong>Your Broker</strong><span>Funds stay in your brokerage account</span></div>
+      <div><strong>cTrader</strong><span>User-authorized trade execution</span></div>
+      <div><strong>Email</strong><span>Signal sharing and alerts</span></div>
+      <div><strong>Risk</strong><span>No guaranteed profits or returns</span></div>
+      <p class="risk-note">Risk disclosure: Forex and leveraged trading can result in substantial losses. NathauxFX provides software tools and information; it does not guarantee performance, returns or successful trades.</p>
+      <div class="legal-links">
+        <a href="/about.html">About</a><a href="/how-it-works.html">How It Works</a><a href="/risk-disclosure.html">Risk Disclosure</a><a href="/terms.html">Terms</a><a href="/privacy.html">Privacy</a><a href="mailto:renathauxfx@outlook.com">Contact</a>
+      </div>
+    </section>
+
+    <div class="mobile-footer">
+      <a href="mailto:renathauxfx@outlook.com">Contact</a><a href="mailto:flowsignal.contact@gmail.com">Support</a><a href="/risk-disclosure.html">Risk</a><a href="/privacy.html">Privacy</a>
+    </div>
+  </div>
+  <script>
+    (function(){
+      'use strict';
+      const USER_SESSION_KEY='flowsignal_user_session_token';
+      const CSRF_KEY='flowsignal_csrf_token';
+      const PERSISTED_USER_SESSION_KEY='flowsignal_user_session_persist';
+      try{
+        const saved=JSON.parse(localStorage.getItem(PERSISTED_USER_SESSION_KEY)||'null');
+        if(saved?.token){
+          const restoredAt=Date.now();
+          sessionStorage.setItem(USER_SESSION_KEY,String(saved.token));
+          if(saved.csrf)sessionStorage.setItem(CSRF_KEY,String(saved.csrf));
+          sessionStorage.setItem('flowsignal_tab_role','user');
+          sessionStorage.removeItem('flowsignal_tab_signed_out');
+          sessionStorage.removeItem('flowsignal_public_home_mode');
+          localStorage.setItem('flowsignal_role','user');
+          localStorage.setItem('flowsignal_access',JSON.stringify({granted:true,time:restoredAt}));
+          location.replace('/app?user=1');
+          return;
+        }
+      }catch(_error){}
+      sessionStorage.removeItem('flowsignal_public_home_mode');
+      if(window.speechSynthesis) window.speechSynthesis.cancel();
+      document.getElementById('loginBtn').onclick=()=>location.href='/account.html?mode=login';
+      document.getElementById('signupBtn').onclick=()=>location.href='/account.html?mode=login';
+      document.getElementById('heroSignupBtn').onclick=()=>location.href='/account.html?mode=login';
+      document.getElementById('featuresBtn').onclick=()=>location.href='/how-it-works.html';
+
+    })();
+  </script>
+</body>
+</html>

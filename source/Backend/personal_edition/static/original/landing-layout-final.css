@@ -1,0 +1,122 @@
+/* Permanent landing-page layout captured at 1440x810 on 2026-09-12. */
+@media (min-width: 1100px) {
+  #landingPage.landing-pro {
+    height: 1282px !important;
+    min-height: 1282px !important;
+    max-height: none !important;
+  }
+
+  .landing-logo {
+    width: 172px !important;
+    height: 42px !important;
+    max-width: none !important;
+    translate: -19px 12px !important;
+  }
+
+  .landing-links {
+    width: 215px !important;
+    height: 31px !important;
+    max-width: none !important;
+    translate: -253px 7px !important;
+  }
+
+  .landing-nav-actions {
+    width: 361px !important;
+    height: 44px !important;
+    max-width: none !important;
+    translate: -91px 6px !important;
+  }
+
+  .hero-pill {
+    width: 435px !important;
+    height: 38px !important;
+    max-width: none !important;
+    translate: 33px -36px !important;
+  }
+
+  .hero-left h1 {
+    width: 683px !important;
+    height: 137px !important;
+    max-width: none !important;
+    translate: 33px -27px !important;
+  }
+
+  /* French and Spanish headings are longer than the two-line English copy. */
+  html[lang="fr"] .hero-left h1,
+  html[lang="es"] .hero-left h1 {
+    height: auto !important;
+    min-height: 96px !important;
+    font-size: 46px !important;
+    line-height: 1.02 !important;
+    letter-spacing: -1.25px !important;
+    margin-bottom: 16px !important;
+  }
+
+  .hero-left > p {
+    width: 560px !important;
+    height: 155px !important;
+    max-width: none !important;
+    translate: 32px -15px !important;
+  }
+
+  .hero-actions {
+    width: 662px !important;
+    height: 54px !important;
+    max-width: none !important;
+    translate: 31px -19px !important;
+  }
+
+  .hero-badges {
+    width: 662px !important;
+    height: 26px !important;
+    max-width: none !important;
+    translate: 31px -19px !important;
+  }
+
+  .hero-dashboard-img {
+    width: 810px !important;
+    height: auto !important;
+    max-width: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    transform: none !important;
+    translate: -27px -56px !important;
+  }
+
+  /* Keep both lower cards on the exact same left/right line. */
+  html body #landingPage.landing-page.landing-pro section#trust.trust-section {
+    box-sizing: border-box !important;
+    width: calc(100vw - 64px) !important;
+    max-width: none !important;
+    margin: 22px 32px 0 !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    overflow: visible !important;
+  }
+
+  html body #landingPage.landing-page.landing-pro section#trust.trust-section > .trust-card {
+    box-sizing: border-box !important;
+    width: 100% !important;
+    height: 303px !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    translate: 0 78px !important;
+  }
+
+  html body #landingPage.landing-page.landing-pro > .hero-stats {
+    box-sizing: border-box !important;
+    width: calc(100vw - 64px) !important;
+    height: 192px !important;
+    min-width: 0 !important;
+    min-height: 192px !important;
+    max-width: none !important;
+    margin-left: 32px !important;
+    margin-right: 32px !important;
+    translate: 0 34px !important;
+  }
+}

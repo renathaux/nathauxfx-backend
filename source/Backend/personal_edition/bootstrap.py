@@ -13,6 +13,8 @@ from personal_edition.routes import router as personal_router
 
 _app: FastAPI | None = None
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
+_ORIGINAL_STATIC_DIR = _STATIC_DIR / "original"
+_PERSONAL_LOGIN = _STATIC_DIR / "personal-login.html"
 
 
 _ALLOWED_EXACT = {
@@ -118,7 +120,28 @@ def create_app() -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def personal_home():
+        # Keep the original NathauxFX dark landing page and responsive shell.
+        # The personal owner login is the only access path; startup.js rewires
+        # the former Get Started/signup actions to the owner login screen.
+        original = _ORIGINAL_STATIC_DIR / "index.html"
+        if original.is_file():
+            return HTMLResponse(original.read_text(encoding="utf-8"))
         return _home()
+
+    @app.get("/account.html", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/owner.html", response_class=HTMLResponse, include_in_schema=False)
+    def personal_login_page():
+        if _PERSONAL_LOGIN.is_file():
+            return HTMLResponse(_PERSONAL_LOGIN.read_text(encoding="utf-8"))
+        return HTMLResponse(_home())
+
+    @app.get("/app", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/app.html", response_class=HTMLResponse, include_in_schema=False)
+    def original_dashboard():
+        path = _ORIGINAL_STATIC_DIR / "app.html"
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="PERSONAL_DASHBOARD_NOT_FOUND")
+        return HTMLResponse(path.read_text(encoding="utf-8"))
 
     @app.get("/personal-assets/{asset_name}", include_in_schema=False)
     def personal_asset(asset_name: str):
@@ -128,6 +151,23 @@ def create_app() -> FastAPI:
         if not path.is_file():
             raise HTTPException(status_code=404, detail="PERSONAL_ASSET_NOT_FOUND")
         return FileResponse(path)
+
+    @app.get("/{asset_path:path}", include_in_schema=False)
+    def original_frontend_asset(asset_path: str):
+        """Serve committed original frontend assets without exposing paths.
+
+        API routes are registered before this catch-all.  Only files inside the
+        archived frontend tree are eligible, and path traversal is rejected.
+        """
+        relative = str(asset_path or "").lstrip("/")
+        candidate = (_ORIGINAL_STATIC_DIR / relative).resolve()
+        try:
+            candidate.relative_to(_ORIGINAL_STATIC_DIR.resolve())
+        except ValueError:
+            raise HTTPException(status_code=404, detail="PERSONAL_ASSET_NOT_FOUND") from None
+        if not candidate.is_file():
+            raise HTTPException(status_code=404, detail="PERSONAL_ASSET_NOT_FOUND")
+        return FileResponse(candidate)
 
     app.title = "NathauxFX Personal"
     app.description = "Private single-owner trading and research workspace."

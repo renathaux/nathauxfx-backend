@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <meta name="theme-color" content="#020812" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <title>NathauxFX Mobile</title>
+  <script>
+    (function(){
+      if(window.innerWidth>700){window.location.replace("app.html");return;}
+      try{var a=JSON.parse(localStorage.getItem("flowsignal_access")||"null");var r=String(localStorage.getItem("flowsignal_role")||"").toLowerCase();if(!(a&&a.granted===true)&&r!=="admin"&&r!=="user")window.location.replace("index.html");}catch(e){window.location.replace("index.html");}
+    })();
+  </script>
+  <link rel="stylesheet" href="mobile.css?v=8" />
+  <link rel="stylesheet" href="mobileSheet.css?v=7" />
+  <link rel="stylesheet" href="mobileChartLayout.css?v=5" />
+  <link rel="stylesheet" href="mobileFullMenu.css?v=2" />
+  <link rel="stylesheet" href="mobileLiveTrading.css?v=4" />
+  <link rel="stylesheet" href="mobileSettings.css?v=1" />
+  <style>
+    .mobile-only > .shared-mode-nav { position:fixed; left:9px; right:9px; bottom:max(8px,env(safe-area-inset-bottom)); height:62px; z-index:2100; }
+    @media (max-height:820px) { .mobile-only > .shared-mode-nav { height:52px; } }
+  </style>
+</head>
+<body class="mobile-only">
+  <main class="mobile-app" id="mobileApp">
+    <header class="app-head">
+      <button id="mobileMenuBtn" class="icon-btn" type="button" aria-label="Open menu">☰</button>
+      <div class="brand"><span>≋</span>NathauxFX</div>
+      <div id="mobileConnection" class="live-pill">● LIVE</div>
+    </header>
+    <section class="pl-strip" aria-label="Performance">
+      <div><span>DAILY P/L</span><strong id="mDaily">$0.00</strong></div>
+      <div><span>WEEKLY P/L</span><strong id="mWeekly">$0.00</strong></div>
+      <div><span>OPEN TRADES</span><strong id="mOpenCount">0</strong></div>
+      <div><span>LIVE P/L</span><strong id="mLive">$0.00</strong></div>
+    </section>
+    <section class="symbol-switch" aria-label="Selected market">
+      <button class="symbol-switch-btn active" data-symbol="EURUSD">EURUSD <span>🇪🇺🇺🇸</span></button>
+      <button class="symbol-switch-btn" data-symbol="XAUUSD">XAUUSD <span>🟨</span></button>
+    </section>
+    <section class="signal-grid">
+      <article class="signal-card" data-symbol-card="EURUSD">
+        <div class="signal-head"><strong>EURUSD 🇪🇺🇺🇸</strong></div>
+        <div class="signal-main"><div><b id="mEurSignal">WAIT</b><small>Confidence <strong id="mEurConfidence">0%</strong></small></div><div class="meters"><span>B <i><em id="mEurBuy"></em></i><small id="mEurBuyText">0%</small></span><span>S <i><em id="mEurSell"></em></i><small id="mEurSellText">0%</small></span><span>STR <i><em id="mEurStr"></em></i><small id="mEurStrText">0%</small></span></div></div>
+      </article>
+      <article class="signal-card" data-symbol-card="XAUUSD">
+        <div class="signal-head"><strong>XAUUSD 🟨</strong></div>
+        <div class="signal-main"><div><b id="mGoldSignal">WAIT</b><small>Confidence <strong id="mGoldConfidence">0%</strong></small></div><div class="meters"><span>B <i><em id="mGoldBuy"></em></i><small id="mGoldBuyText">0%</small></span><span>S <i><em id="mGoldSell"></em></i><small id="mGoldSellText">0%</small></span><span>STR <i><em id="mGoldStr"></em></i><small id="mGoldStrText">0%</small></span></div></div>
+      </article>
+    </section>
+    <section class="trade-card">
+      <div class="section-head"><strong id="mTradeHeading">OPEN TRADE</strong><span>● LIVE</span></div>
+      <div id="mTradeEmpty" class="empty">No active live trade</div>
+      <div id="mTradeBody" class="trade-body hidden">
+        <div class="trade-title"><div><strong id="mTradeSymbol">--</strong><span id="mTradeSide">--</span></div><b id="mTradePnl">$0.00</b></div>
+        <div class="trade-values"><span>LOT<b id="mLot">--</b></span><span>ENTRY<b id="mEntry">--</b></span><span>SL<b id="mSl">--</b></span><span>TP1<b id="mTp1">--</b></span><span>TP2<b id="mTp2">--</b></span></div>
+        <div class="trade-progress"><span class="dot sl"></span><span class="line"></span><span class="dot entry"></span><span class="dot tp"></span><small class="sl-label">SL</small><small class="entry-label">ENTRY</small><small class="tp-label">TP2</small></div>
+      </div>
+    </section>
+    <section class="chart-card">
+      <div class="chart-toolbar"><strong id="mChartHeading">CHART · EURUSD</strong><div><button class="tf active" data-tf="5m">5m</button><button class="tf" data-tf="15m">15m</button><button class="tf" data-tf="1h">1h</button></div></div>
+      <div class="chart-title"><small id="mOhlc">O -- H -- L -- C --</small></div>
+      <div id="mobileChart" class="chart"></div>
+      <div class="tf-row"><button class="tf active" data-tf="5m">5m</button><button class="tf" data-tf="15m">15m</button><button class="tf" data-tf="1h">1H</button><button class="tf" data-tf="4h">4H</button><button class="tf" data-tf="1d">1D</button></div>
+    </section>
+    <button id="mSmcBtn" class="smc-strip" type="button">
+      <span class="smc-title">⚡ SMC PLAN</span>
+      <span><small>MARKET STRUCTURE</small><strong id="mSmcStructure">--</strong></span>
+      <span><small>NEXT TRIGGER</small><strong id="mSmcTrigger">--</strong></span>
+      <span><small>CONFIRMATIONS</small><strong id="mSmcConfirm">--</strong></span>
+      <span class="arrow">›</span>
+    </button>
+  </main>
+
+  <nav class="bottom-nav shared-mode-nav" aria-label="Mobile navigation">
+    <button class="active" data-nav="home"><b>⌂</b><span>Home</span></button>
+    <button data-nav="isch"><b>✓</b><span>ISCH</span></button>
+    <button data-nav="fundamental"><b>◉</b><span>Fundamental</span></button>
+    <button data-nav="history"><b>↻</b><span>History</span></button>
+    <button data-nav="live"><b>↗</b><span>Live Trading</span></button>
+  </nav>
+
+  <div id="mobileBackdrop" class="sheet-backdrop hidden" aria-hidden="true"></div>
+  <aside id="mobileMenu" class="drawer sheet full-menu-drawer hidden" aria-hidden="true">
+    <div class="drawer-head full-menu-head">
+      <div><small>NATHAUXFX</small><strong>Menu</strong></div>
+      <button id="mobileMenuClose" type="button" aria-label="Close menu">×</button>
+    </div>
+
+    <nav class="desktop-menu-list" aria-label="NathauxFX full menu">
+      <a class="desktop-menu-row" href="mobile.html"><span>⌂</span><strong>Dashboard</strong></a>
+      <a class="desktop-menu-row" href="/app?desktop=1&from=mobile&open=menuAssistantBtn"><span>◉</span><strong>Flow Assistant</strong></a>
+      <a class="desktop-menu-row" href="/app?desktop=1&from=mobile&open=menuFeedbackBtn"><span>💬</span><strong>Feedback</strong></a>
+      <a class="desktop-menu-row" href="/app?desktop=1&from=mobile&open=menuStatsBtn"><span>▤</span><strong>Performance</strong></a>
+
+      <details class="desktop-settings-group">
+        <summary class="desktop-menu-row"><span>⚙</span><strong>Settings</strong><b>⌄</b></summary>
+        <div class="desktop-settings-submenu">
+          <a href="mobile.html?open=menuGeneralSettingsBtn" onclick="return false">General</a>
+          <a href="mobile.html?open=menuRiskSettingsBtn" onclick="return false">Risk Management</a>
+          <a href="mobile.html?open=menuBrokerAccountsBtn" onclick="return false">Broker Accounts</a>
+          <a href="mobile.html?open=menuNotificationsSettingsBtn" onclick="return false">Notifications</a>
+          <a href="mobile.html?open=menuStrategySettingsBtn" onclick="return false">Strategy</a>
+        </div>
+      </details>
+
+      <button id="logoutBtn" class="mobile-menu-logout" type="button" aria-label="Log out">
+        <span aria-hidden="true">↪</span><strong>Log out</strong>
+      </button>
+    </nav>
+  </aside>
+
+  <section id="mobileDetail" class="detail sheet hidden" aria-hidden="true">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <header><div><small id="mobileDetailEyebrow">DETAILS</small><strong id="mobileDetailTitle">Details</strong></div><button id="mobileDetailClose" type="button" aria-label="Close details">×</button></header>
+    <div id="mobileDetailBody"></div>
+  </section>
+
+  <script>
+    (function(){
+      var menu=document.getElementById('mobileMenu');
+      var settings=menu && menu.querySelector('.desktop-settings-group');
+      var logout=document.getElementById('logoutBtn');
+      function stripDuplicateSideItems(){
+        if(!menu)return;
+        menu.querySelectorAll('.desktop-menu-row').forEach(function(row){
+          var label=(row.querySelector('strong')&&row.querySelector('strong').textContent||'').trim();
+          if(label==='Live Trading'||label==='History')row.remove();
+        });
+      }
+      function syncLogout(){
+        if(logout)logout.classList.toggle('settings-hidden',!!(settings&&settings.open));
+      }
+      function collapseSettings(){
+        if(settings)settings.open=false;
+        syncLogout();
+      }
+      stripDuplicateSideItems();
+      collapseSettings();
+      if(settings)settings.addEventListener('toggle',syncLogout);
+      var menuButton=document.getElementById('mobileMenuBtn');
+      if(menuButton)menuButton.addEventListener('click',collapseSettings,true);
+      window.addEventListener('pageshow',function(){stripDuplicateSideItems();collapseSettings();});
+    })();
+  </script>
+  <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="mobileChartFix.js?v=8"></script>
+  <script src="mobileDashboard.js?v=8"></script>
+  <script src="mobileTradePriceLines.js?v=1"></script>
+  <script src="mobileNav.js?v=6"></script>
+  <script src="user-auth.js?v=4"></script>
+  <script src="mobileLiveTrading.js?v=4"></script>
+  <script src="mobileSettings.js?v=2"></script>
+  <script src="mobileSaveConfirm.js?v=2"></script>
+  <script>
+    window.addEventListener('pageshow', function(){
+      var menu=document.getElementById('mobileMenu'), detail=document.getElementById('mobileDetail'), back=document.getElementById('mobileBackdrop');
+      if(menu){menu.classList.add('hidden');menu.setAttribute('aria-hidden','true');}
+      if(detail){detail.classList.add('hidden');detail.setAttribute('aria-hidden','true');detail.classList.remove('live-trading-sheet','mobile-settings-sheet');}
+      if(back){back.classList.add('hidden');back.setAttribute('aria-hidden','true');}
+      document.body.classList.remove('sheet-open','live-trading-open','mobile-settings-open');
+    });
+  </script>
+</body>
+</html>
