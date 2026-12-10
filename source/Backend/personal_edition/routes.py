@@ -144,7 +144,13 @@ def personal_live_prices():
             result = dict(runtime.quotes())
         except Exception as exc:
             reason = getattr(exc, "code", None) or type(exc).__name__
-    prices = result.get("quotes") if isinstance(result, dict) else {}
+    # The connector's canonical read-only response names this field
+    # ``live_prices``.  Older panel snapshots used ``quotes``; accepting both
+    # keeps the Personal Edition compatible with either source without
+    # manufacturing a price when neither is present.
+    prices = {}
+    if isinstance(result, dict):
+        prices = result.get("live_prices") or result.get("quotes") or {}
     if not isinstance(prices, dict):
         prices = {}
     return {
