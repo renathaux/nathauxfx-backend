@@ -7,6 +7,7 @@ import numbers
 from datetime import datetime, timezone, timedelta
 from typing import Literal
 
+import pandas as pd
 from fastapi import APIRouter, HTTPException, Request, Query
 from pydantic import BaseModel
 
@@ -500,16 +501,29 @@ def personal_chart_candle_history(
     start_utc = end_utc - timedelta(days=days)
     source = "ctrader"
     frame = None
+    required_last = end_utc - timedelta(minutes=minutes)
+
+    def _covers_requested_window(candidate):
+        if candidate is None or candidate.empty:
+            return False
+        try:
+            index = pd.DatetimeIndex(candidate.index).tz_convert("UTC")
+            # A request can begin during a weekend/session closure.  Permit a
+            # small boundary tolerance, but never label a truncated cache as a
+            # complete five-year result.
+            tolerance = timedelta(days=3)
+            return index.min() <= start_utc + tolerance and index.max() >= required_last - tolerance
+        except Exception:
+            return False
+
     archive_root = os.getenv("RESEARCH_ARCHIVE_ROOT")
     if archive_root:
         try:
             from services.research_historical_archive import load_archive
             archived = load_archive(archive_root, normalized_symbol, normalized_timeframe, start_utc, end_utc)
-            required_last = end_utc - timedelta(minutes=minutes)
             if (
                 archived is not None and not archived.empty
-                and archived.index.min() <= start_utc
-                and archived.index.max() >= required_last
+                and _covers_requested_window(archived)
             ):
                 frame = archived
                 source = "research_archive"
@@ -528,6 +542,8 @@ def personal_chart_candle_history(
         frame = fetch_ctrader_historical_candles(
             normalized_symbol, normalized_timeframe, start_utc, end_utc
         )
+        if not _covers_requested_window(frame):
+            raise ValueError("cTrader returned incomplete requested historical window")
     except StopIteration:
         pass
     except Exception as exc:
@@ -548,7 +564,7 @@ def personal_chart_candle_history(
                 normalized_symbol, normalized_timeframe,
                 limit=5000, force_refresh=False,
             )
-            if cached_frame is not None and not cached_frame.empty:
+            if _covers_requested_window(cached_frame):
                 frame = cached_frame
                 source = "ctrader_cache"
             else:
@@ -568,7 +584,7 @@ def personal_chart_candle_history(
                     stream_scope=stream_scope,
                 )
                 frame = (frames.get(normalized_symbol) or {}).get(normalized_timeframe)
-                if frame is None or frame.empty:
+                if not _covers_requested_window(frame):
                     raise ValueError("no persisted closed candles")
                 source = "indicator_stream_cache"
             except Exception:
