@@ -24,6 +24,28 @@ _PERSONAL_PANEL_EVAL_ERROR = None
 _PERSONAL_PANEL_EVAL_TTL_SECONDS = 12.0
 
 
+def _personal_json_safe(value):
+    """Convert evaluator/pandas scalar values into JSON-safe primitives."""
+    if isinstance(value, dict):
+        return {str(key): _personal_json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_personal_json_safe(item) for item in value]
+    if isinstance(value, datetime):
+        return value.isoformat()
+    # numpy.bool_, numpy.float64, numpy.int64 and similar scalar wrappers
+    # expose ``item``.  Resolve them before FastAPI's encoder sees them; the
+    # latter attempts to iterate numpy.bool_ and raises a 500 response.
+    item = getattr(value, "item", None)
+    if callable(item):
+        try:
+            primitive = item()
+            if primitive is not value:
+                return _personal_json_safe(primitive)
+        except Exception:
+            pass
+    return value
+
+
 def _personal_strategy_panel_snapshot():
     """Evaluate the real closed-candle strategy without authorizing orders."""
     global _PERSONAL_PANEL_EVAL_DATA, _PERSONAL_PANEL_EVAL_AT, _PERSONAL_PANEL_EVAL_ERROR
@@ -350,7 +372,7 @@ def personal_panel_data():
         "live_prices": prices,
         "live_price_last_update": quote_result.get("live_price_last_update"),
     }
-    return data
+    return _personal_json_safe(data)
 
 
 @router.get("/chart/live-ticks")
