@@ -8,13 +8,13 @@
 </head>
 <body>
   <main class="shell">
-    <header class="topbar"><div><span class="brand">NathauxFX</span><span class="edition">Personal · V38.2</span></div><button id="logout" class="quiet hidden">Log out</button></header>
+  <header class="topbar"><div><span class="brand">NathauxFX</span><span class="edition">Personal · V38.5</span></div><button id="logout" class="quiet hidden">Log out</button></header>
     <section id="login-card" class="card auth-card">
       <h1>Private trading workspace</h1><p class="muted">Single-owner access. No public registration.</p>
       <form id="login-form"><label>Email<input id="email" type="email" autocomplete="username" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><button class="primary" type="submit">Log in</button><p id="login-error" class="error" role="alert"></p></form>
     </section>
     <section id="dashboard" class="hidden">
-      <div class="grid three"><article class="card"><p class="label">Strategy</p><strong id="strategy-version">—</strong><span id="strategy-hash" class="muted mono"></span></article><article class="card"><p class="label">Recovery</p><strong id="recovery-state">READ-ONLY</strong><span id="recovery-reason" class="muted"></span></article><article class="card"><p class="label">Paper Auto</p><strong id="paper-state">OFF</strong><button class="secondary" data-auto="paper">Toggle</button></article><article class="card"><p class="label">Live Auto</p><strong id="live-state">OFF</strong><button class="secondary" data-auto="live">Toggle</button></article></div>
+      <div class="grid three"><article class="card"><p class="label">Strategy</p><strong id="strategy-version">—</strong><span id="strategy-hash" class="muted mono"></span></article><article class="card"><p class="label">Recovery</p><strong id="recovery-state">READ-ONLY</strong><span id="recovery-reason" class="muted"></span></article><article class="card"><p class="label">cTrader account</p><select id="account-selector" aria-label="Selected cTrader account"></select><strong id="auto-state">OFF</strong><button id="auto-toggle" class="secondary">Toggle Auto</button></article></div>
       <div class="grid two market-grid"><article class="card market"><div class="card-head"><h2>EURUSD</h2><span id="eurusd-price" class="price">—</span></div><canvas id="eurusd-chart" height="150"></canvas></article><article class="card market"><div class="card-head"><h2>XAUUSD</h2><span id="xauusd-price" class="price">—</span></div><canvas id="xauusd-chart" height="150"></canvas></article></div>
       <div class="grid two"><article class="card"><h2>Account and performance</h2><pre id="status" class="data">Loading…</pre></article><article class="card"><h2>Manual order</h2><p class="muted">Uses the existing broker safety and recovery gates. Leave Live Auto off unless explicitly enabled.</p><textarea id="order-json" spellcheck="false">{"symbol":"EURUSD","side":"BUY"}</textarea><button id="send-order" class="primary">Submit manual order</button><pre id="order-result" class="data"></pre></article></div>
     </section>

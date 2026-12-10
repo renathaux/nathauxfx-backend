@@ -33,14 +33,14 @@ def personal_recovery_status(request: Request):
         return {
             "ok": True, "mode": "personal-recovery-v1", "status": "DISABLED",
             "reason": "PERSONAL_RECOVERY_V1_DISABLED", "entry_authorized": False,
-            "live_auto_enabled": False, "paper_auto_enabled": False,
+            "auto_enabled": False, "account": None,
         }
     outcome = runtime.result()
     return {
         "ok": True, "mode": "personal-recovery-v1", "status": outcome.status,
         "reason": outcome.reason, "receipt_hash": outcome.receipt_hash,
         "entry_authorized": outcome.entry_authorized,
-        "live_auto_enabled": False, "paper_auto_enabled": False,
+        "auto_enabled": False,
         "account": outcome.account,
     }
 
@@ -56,8 +56,7 @@ def personal_recovery_authorize(request: Request):
     except Exception as exc:
         detail = getattr(exc, "code", "RECOVERY_NOT_READY")
         raise HTTPException(status_code=423, detail=detail) from exc
-    return {"ok": True, "entry_authorized": True, "live_auto_enabled": False,
-            "paper_auto_enabled": False}
+    return {"ok": True, "entry_authorized": True, "auto_enabled": False}
 
 
 @router.get("/personal/status")
@@ -69,9 +68,56 @@ def personal_status(request: Request):
         "personal_edition": True,
         "symbols": ["EURUSD", "XAUUSD"],
         "strategy": descriptor(),
-        "live_auto_enabled": bool(getattr(api, "LIVE_AUTO_TRADE_ENABLED", False)),
-        "paper_auto_enabled": bool(getattr(api, "AUTO_TRADE_ENABLED", False)),
+        "auto_enabled": bool(getattr(api, "LIVE_AUTO_TRADE_ENABLED", {}).get("enabled", False)),
+        "account": {
+            "account_id": getattr(api, "LIVE_ACCOUNT_STATE", {}).get("account_id"),
+            "environment": getattr(api, "LIVE_ACCOUNT_STATE", {}).get("mode"),
+            "connected": bool(getattr(api, "LIVE_ACCOUNT_STATE", {}).get("connected")),
+        },
     }
+
+
+@router.get("/personal/accounts")
+def personal_accounts(request: Request):
+    require_owner(request)
+    import api
+    result = api.fetch_ctrader_accounts(refresh=False)
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=503, detail="CTRADER_ACCOUNT_LIST_UNAVAILABLE")
+    return {"ok": bool(result.get("ok", True)), **result}
+
+
+@router.post("/personal/select-account")
+def personal_select_account(payload: dict, request: Request):
+    require_owner(request, csrf=True)
+    account_id = str(payload.get("account_id") or "").strip()
+    if not account_id:
+        raise HTTPException(status_code=422, detail="ACCOUNT_ID_REQUIRED")
+    import api
+    from ctrader_connector import get_active_ctrader_account_env, get_active_ctrader_account_id
+    previous = (str(get_active_ctrader_account_id() or ""), str(get_active_ctrader_account_env() or ""))
+    result = api.switch_ctrader_account_with_studio_management(
+        account_id,
+        confirmed=bool(payload.get("confirmed")),
+    )
+    if not result.get("ok"):
+        if result.get("confirmation_required"):
+            raise HTTPException(status_code=409, detail=result.get("reason"))
+        raise HTTPException(status_code=423, detail=result.get("reason") or "ACCOUNT_SELECTION_FAILED")
+    current = (str(get_active_ctrader_account_id() or ""), str(get_active_ctrader_account_env() or ""))
+    if current != previous:
+        try:
+            api.live_auto_toggle({
+                "enabled": False,
+                "source": "personal_account_switch",
+                "updated_by": "personal_owner",
+            })
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="ACCOUNT_SWITCH_AUTO_DISABLE_FAILED") from exc
+        runtime = _personal_recovery_runtime()
+        if runtime is not None:
+            runtime.revoke_entries(reason="ACCOUNT_SELECTION_CHANGED")
+    return {"ok": True, "account": result.get("live_account"), "auto_enabled": False}
 
 
 @router.get("/personal/strategy")
@@ -128,17 +174,6 @@ def personal_modify_trade(payload: dict, request: Request):
     return api.modify_live_position_levels(dict(payload))
 
 
-@router.post("/personal/paper-auto")
-def personal_paper_auto(payload: dict, request: Request):
-    require_owner(request, csrf=True)
-    if bool(payload.get("enabled")):
-        runtime = _personal_recovery_runtime()
-        if runtime is None or not runtime.can_execute:
-            raise HTTPException(status_code=423, detail="PERSONAL_RECOVERY_AUTHORIZATION_REQUIRED")
-    import api
-    return api.paper_auto_toggle(dict(payload))
-
-
 @router.post("/personal/live-auto")
 def personal_live_auto(payload: dict, request: Request):
     require_owner(request, csrf=True)
@@ -146,6 +181,12 @@ def personal_live_auto(payload: dict, request: Request):
         runtime = _personal_recovery_runtime()
         if runtime is None or not runtime.can_execute:
             raise HTTPException(status_code=423, detail="PERSONAL_RECOVERY_AUTHORIZATION_REQUIRED")
+        if payload.get("owner_authorized") is not True:
+            raise HTTPException(status_code=423, detail="PERSONAL_OWNER_AUTHORIZATION_REQUIRED")
+        import api
+        mode = str(getattr(api, "LIVE_ACCOUNT_STATE", {}).get("mode") or "demo").lower()
+        if mode == "live" and payload.get("live_account_confirmed") is not True:
+            raise HTTPException(status_code=423, detail="LIVE_ACCOUNT_CONFIRMATION_REQUIRED")
     import api
     return api.live_auto_toggle(dict(payload))
 

@@ -113,3 +113,12 @@ def test_blueprint_and_native_launcher_are_safe_defaults():
     assert 'key: LIVE_AUTO_TRADE_ENABLED\n        value: "false"' in blueprint
     assert ": \"${DATABASE_URL:?" in launcher
     assert "exec uvicorn personal_edition.bootstrap:create_app --factory" in launcher
+
+
+def test_personal_runtime_has_no_paper_auto_surface(monkeypatch):
+    app = _app(monkeypatch)
+    client = TestClient(app)
+    assert client.post("/personal/paper-auto").status_code in {404, 405}
+    assert client.post("/ctrader/accounts/active", json={}).status_code in {404, 405}
+    assert "Paper Auto" not in client.get("/").text
+    assert "paper-state" not in client.get("/personal-assets/app.js").text

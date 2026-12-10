@@ -28,8 +28,6 @@ services:
         value: ctrader
       - key: PYTHON_DOTENV_DISABLED
         value: "true"
-      - key: PAPER_AUTO_TRADE_ENABLED
-        value: "false"
       - key: LIVE_AUTO_TRADE_ENABLED
         value: "false"
       - key: PERSONAL_RECOVERY_V1_ENABLED

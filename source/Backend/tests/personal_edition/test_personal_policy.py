@@ -84,6 +84,7 @@ def test_personal_bootstrap_prunes_legacy_surface(monkeypatch):
     assert "/personal/recovery-authorize" in paths
     assert "/personal/manual-order" in paths
     assert "/personal/live-auto" in paths
+    assert "/personal/paper-auto" not in paths
     assert "/live-auto-toggle" not in paths
     assert "/paper-auto-toggle" not in paths
     assert "/execute-live-order" not in paths

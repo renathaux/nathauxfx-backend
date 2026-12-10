@@ -375,8 +375,10 @@ class PersonalRecoveryCoordinator:
             raise PersonalRecoveryError("PERSONAL_OWNER_AUTHORIZATION_REQUIRED")
         self.entry_authorized = True
 
-    def revoke_entries(self) -> None:
+    def revoke_entries(self, *, reason: str | None = None) -> None:
         self.entry_authorized = False
+        if reason:
+            self.reason = reason
 
     @property
     def can_execute(self) -> bool:

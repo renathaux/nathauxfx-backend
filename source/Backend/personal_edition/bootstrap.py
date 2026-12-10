@@ -20,18 +20,18 @@ _ALLOWED_EXACT = {
     "/health-check", "/database-status", "/system-status",
     "/ctrader/status", "/ctrader-status", "/health/ctrader",
     "/ctrader/connect", "/ctrader/callback", "/ctrader/accounts",
-    "/ctrader/accounts/refresh", "/ctrader/accounts/active",
+    "/ctrader/accounts/refresh",
     "/ctrader/disconnect", "/connect-ctrader", "/refresh-ctrader-accounts",
-    "/set-active-ctrader-account", "/disconnect-ctrader",
+    "/disconnect-ctrader",
     "/panel-data", "/dashboard-feed", "/chart/live-ticks",
     "/chart/candles-history", "/chart/candles-window",
     "/live-prices", "/auto-trade-status", "/settings/auto-trade-state",
     "/auth/login", "/auth/session", "/auth/logout", "/auth/me", "/auth/change-password",
-    "/personal/health", "/personal/status", "/personal/strategy",
+    "/personal/health", "/personal/status", "/personal/accounts", "/personal/select-account", "/personal/strategy",
     "/personal/recovery-status", "/personal/recovery-authorize",
     "/personal/performance", "/personal/backtest",
     "/personal/manual-order", "/personal/close-trade", "/personal/modify-trade",
-    "/personal/paper-auto", "/personal/live-auto",
+    "/personal/live-auto",
     "/personal-assets/{asset_name}",
 }
 
@@ -101,7 +101,7 @@ def create_app() -> FastAPI:
     app.title = "NathauxFX Personal"
     app.description = "Private single-owner trading and research workspace."
     app.state.personal_edition = True
-    app.state.personal_edition_version = "38.2.0"
+    app.state.personal_edition_version = "38.5.0"
     _app = app
     return app
 
