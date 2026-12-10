@@ -85,6 +85,14 @@ def test_authentication_and_network_failures_quarantine(tmp_path, authenticate):
     assert result.entry_authorized is False
 
 
+def test_authenticated_wrong_account_is_rejected(tmp_path):
+    result = _coordinator(
+        tmp_path, _database(), _broker(),
+        authenticate=lambda: {"authenticated": True, "account_id": "other", "environment": "demo"},
+    ).start()
+    assert result.reason == "RECOVERY_ACCOUNT_CONFLICT"
+
+
 def test_unexpected_position_and_duplicate_order_quarantine(tmp_path):
     unexpected = _coordinator(tmp_path / "position", _database(), _broker(position=True)).start()
     assert unexpected.reason == "RECOVERY_UNEXPECTED_POSITION"

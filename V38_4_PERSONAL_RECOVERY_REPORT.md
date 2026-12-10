@@ -37,7 +37,7 @@ The temporary database was stopped after verification. The original dump and Sep
 
 ## Tests
 
-The focused personal suite passes **17 tests** (one dependency deprecation warning). It covers:
+The focused personal suite passes **18 tests** (one dependency deprecation warning). It covers:
 
 - successful receipt creation and explicit owner authorization;
 - authentication failure and network failure;

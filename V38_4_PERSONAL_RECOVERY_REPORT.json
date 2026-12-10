@@ -27,7 +27,7 @@
     "personal_recovery_with_authenticated_empty_broker": "MANAGEMENT_READY"
   },
   "focused_tests": {
-    "personal_edition": {"passed": 17, "failed": 0, "warnings": 1},
+    "personal_edition": {"passed": 18, "failed": 0, "warnings": 1},
     "selected_legacy_recovery": {"passed": 5, "failed": 0, "skipped": 52, "warnings": 6},
     "full_repository_context": {"passed": 1481, "failed": 48, "errors": 588, "skipped": 212,
       "interpretation": "environment prerequisites on macOS; not a V38.4 regression signal"}
@@ -42,13 +42,13 @@
     "deployment_triggered": false
   },
   "sha256": {
-    "source/Backend/personal_edition/recovery_v1.py": "5cdb8412b4a66a127a6506aa9d99b6e6dd364d36d222fbcd85327ead8a1e419f",
+    "source/Backend/personal_edition/recovery_v1.py": "975341e4b06f0802c333b0500c8738035d28a626eeb890cd362bcf4a341da20f",
     "source/Backend/personal_edition/bootstrap.py": "4347fb346151a3914b800d88c1fa6c3bb38e5c2c9eb30a9ab6147caad79ca426",
     "source/Backend/personal_edition/routes.py": "e36c6c1c22c40714403469c603c22506d6bce1f3c1d0b44dda19dc779ea1b2a7",
     "source/Backend/personal_edition/static/app.js": "c483af350ba9d3fc17a103d7bdd8b164ac777963f675c8e23734dc3c44264611",
     "source/Backend/personal_edition/static/index.html": "97d3c205aee37636ccac84e0217d6b1e6ecd1b380d6562a46dbf9bd97e4aba06",
     "render.yaml": "df54cc0c15981ca9ef2620caf6d488809dee0d8afc06f3fd4a08894ad948bed4",
-    "source/Backend/tests/personal_edition/test_v38_4_recovery.py": "129dc5306b02436b65add4ba31446c59634131b6cf93e3aad70e4b39e49392aa"
+    "source/Backend/tests/personal_edition/test_v38_4_recovery.py": "f4cb82f2d4be4c45f2dcc5c29a5fa6bea6d4a4db11e0e1904ee754924a7a0425"
   },
   "remaining_external_validation": [
     "cTrader demo authentication and stable broker observations",

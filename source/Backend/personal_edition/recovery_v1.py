@@ -339,6 +339,11 @@ class PersonalRecoveryCoordinator:
             authentication = dict(self.authenticate())
             if authentication.get("authenticated") is not True:
                 raise PersonalRecoveryError("RECOVERY_AUTH_REAUTH_REQUIRED")
+            if ((authentication.get("account_id") is not None
+                 and str(authentication.get("account_id")) != str(self.config.account_id))
+                    or (authentication.get("environment") is not None
+                        and str(authentication.get("environment")) != str(self.config.environment))):
+                raise PersonalRecoveryError("RECOVERY_ACCOUNT_CONFLICT")
             broker = dict(self.read_broker())
             account = reconcile_observations(database, broker, self.config)
             existing = self._read_receipt()
