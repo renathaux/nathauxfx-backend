@@ -1,5 +1,8 @@
 (() => {
-  const backend = "https://api.nathauxfx.com";
+  // Keep replay on the same authenticated deployment.  The old commercial
+  // API origin can be unavailable or point at a different database, which
+  // made the preserved replay page time out in Personal Edition staging.
+  const backend = window.location.origin;
   const status = document.querySelector("#lab-status");
   const summary = document.querySelector("#summary");
   const rows = document.querySelector("#trades");
