@@ -66,6 +66,42 @@ def personal_performance(request: Request):
     )
 
 
+@router.post("/personal/manual-order")
+def personal_manual_order(payload: dict, request: Request):
+    """Owner/CSRF-gated manual order entry using the existing safe executor."""
+    require_owner(request, csrf=True)
+    import api
+    return api.execute_live_order_core(dict(payload), source="personal_manual")
+
+
+@router.post("/personal/close-trade")
+def personal_close_trade(payload: dict, request: Request):
+    require_owner(request, csrf=True)
+    import api
+    return api.close_live_trade(dict(payload))
+
+
+@router.post("/personal/modify-trade")
+def personal_modify_trade(payload: dict, request: Request):
+    require_owner(request, csrf=True)
+    import api
+    return api.modify_live_position_levels(dict(payload))
+
+
+@router.post("/personal/paper-auto")
+def personal_paper_auto(payload: dict, request: Request):
+    require_owner(request, csrf=True)
+    import api
+    return api.paper_auto_toggle(dict(payload))
+
+
+@router.post("/personal/live-auto")
+def personal_live_auto(payload: dict, request: Request):
+    require_owner(request, csrf=True)
+    import api
+    return api.live_auto_toggle(dict(payload))
+
+
 class ReplayCandle(BaseModel):
     timestamp: datetime
     open: float

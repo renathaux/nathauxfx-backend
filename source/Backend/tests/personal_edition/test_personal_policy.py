@@ -28,6 +28,12 @@ def test_schema_policy_never_drops_execution_or_market_history():
     assert "indicator_candles" not in schema_policy.REVIEW_BEFORE_REMOVAL
 
 
+def test_personal_auth_store_does_not_register_legacy_tables():
+    from personal_edition import auth_store
+
+    assert set(auth_store.metadata.tables) == {"flowsignal_users", "flowsignal_sessions"}
+
+
 def test_personal_bootstrap_prunes_legacy_surface(monkeypatch):
     import personal_edition.bootstrap as bootstrap
 
@@ -58,14 +64,35 @@ def test_personal_bootstrap_prunes_legacy_surface(monkeypatch):
     monkeypatch.setenv("PERSONAL_OWNER_EMAIL", "owner@example.com")
     app = bootstrap.create_app()
     paths = [route.path for route in app.routes if getattr(route, "path", None)]
+    included = {
+        path
+        for route in app.routes
+        for original in [getattr(route, "original_router", None)]
+        if original is not None
+        for path_route in getattr(original, "routes", [])
+        for path in [getattr(path_route, "path", None)]
+        if path
+    }
+    paths.extend(included)
 
     assert "/signup" not in paths
     assert "/auth/signup" not in paths
     assert "/strategies" not in paths
     assert paths.count("/auth/login") == 1
     assert "/personal/health" in paths
+    assert "/personal/manual-order" in paths
+    assert "/personal/live-auto" in paths
+    assert "/live-auto-toggle" not in paths
+    assert "/paper-auto-toggle" not in paths
+    assert "/execute-live-order" not in paths
 
-    response = TestClient(app).get("/personal/health")
+    client = TestClient(app)
+    response = client.get("/personal/health")
     assert response.status_code == 200
     assert response.json()["personal_edition"] is True
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "Private trading workspace" in home.text
+    assert client.get("/personal-assets/style.css").status_code == 200
+    assert client.get("/personal-assets/unknown.txt").status_code == 404
 

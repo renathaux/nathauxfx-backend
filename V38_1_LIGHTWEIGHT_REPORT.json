@@ -1,0 +1,75 @@
+{
+  "version": "38.1.0",
+  "branch": "codex/v38.1-lightweight",
+  "base_commit": "168c6c7",
+  "implementation_commit": "b0e8bc6",
+  "status": "ISOLATED_IMPLEMENTATION_ONLY",
+  "completion": "PARTIAL_ARCHITECTURAL_SLICE_LEGACY_IMPORT_EXTRACTION_REMAINS",
+  "production_mutations": false,
+  "live_auto": "OFF",
+  "runtime": {
+    "measurement_method": "FastAPI OpenAPI path inventory and isolated Python 3.11 cold processes",
+    "legacy_unique_paths": 88,
+    "personal_unique_paths": 34,
+    "legacy_strategy_paths": 19,
+    "personal_strategy_paths": 1,
+    "legacy_peak_rss_bytes": 138477568,
+    "personal_peak_rss_bytes": 137330688,
+    "rss_interpretation": "small cold-process improvement; legacy API remains transitively imported, so this is not yet a true package split"
+  },
+  "frontend": {
+    "bundle_bytes": 8583,
+    "pages_loaded_by_personal_runtime": 1,
+    "legacy_frontend_pages_loaded": 0
+  },
+  "dependencies": {
+    "direct_requirements": 16,
+    "locked_packages": 39,
+    "removed": [],
+    "reason": "safe package removal requires the api.py import split"
+  },
+  "database": {
+    "production_migration": "20261010_0031",
+    "tables_retained": 46,
+    "logical_size_bytes": 100909056,
+    "candidate_cleanup": {
+      "ready": false,
+      "counts": {
+        "flowsignal_email_verification_codes": 4,
+        "flowsignal_password_reset_codes": 3,
+        "users": 0,
+        "deriv_binary_demo_settings": 0,
+        "deriv_v5_demo_executions": 0,
+        "broker_integration_test_submissions": 1,
+        "playing_with_neon": 20
+      },
+      "ddl_executed": false
+    },
+    "strategy_studio_tables": "retained because recovery/live-integrity source references them"
+  },
+  "verification": {
+    "personal_policy_tests": "4 passed (one Starlette deprecation warning)",
+    "node_syntax_check": "PASS",
+    "native_render_launcher_shell_check": "PASS",
+    "python_compile_check": "PASS (Python 3.11 isolated environment)",
+    "isolated_factory_restore": "PASS",
+    "migration_head": "20261010_0031",
+    "indicator_candles": 176173,
+    "indicator_events": 5690,
+    "oauth_rows": 1,
+    "cleanup_preflight": "PASS_SAFE_REFUSAL"
+  },
+  "deferred": [
+    "api.py import extraction",
+    "safe dependency lock reduction",
+    "strategy studio/recovery dependency replacement",
+    "candidate archive and cleanup approval",
+    "Render native-Python staging measurement"
+  ],
+  "native_render_launcher": "harness/native/start-personal.sh",
+  "native_render_launcher_deployed": false,
+  "artifact_sha256": {
+    "html": "975b4186a32d385c9c1f066531a1e12b35ffd85207c6d2d693fc20dbdb692045",
+    "plan": "c46145f348bbd88899b4fe00aed1cc871c36d34be37ee4522147935e71182e33"
+  }
+}

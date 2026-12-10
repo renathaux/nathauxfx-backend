@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NathauxFX V38.1</title>
+<style>:root{font-family:system-ui,sans-serif;color:#101828;background:#f5f7fb}body{max-width:1060px;margin:auto;padding:26px 18px}.card{background:#fff;border:1px solid #e4e7ec;border-radius:16px;padding:20px;margin:14px 0;box-shadow:0 6px 24px #1018280a}h1{margin:.2em 0}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #eaecf0}.ok{color:#067647;font-weight:700}.warn{color:#b54708;font-weight:700}.muted{color:#667085}code{background:#f2f4f7;padding:2px 5px;border-radius:5px}</style>
+<body>
+<div class="card"><p class="ok">ISOLATED · NO PRODUCTION CHANGES · LIVE AUTO OFF</p><h1>V38.1 Lightweight Architecture</h1><p class="muted">Branch <code>codex/v38.1-lightweight</code></p></div>
+<div class="card"><h2>Measured runtime surface</h2><p class="muted">FastAPI OpenAPI path inventory and isolated Python 3.11 cold processes.</p><table><tr><th>Metric</th><th>Legacy</th><th>Personal</th></tr><tr><td>OpenAPI HTTP paths</td><td>88</td><td>34</td></tr><tr><td>Strategy/research paths</td><td>19</td><td>1</td></tr><tr><td>Cold peak RSS</td><td>138.5 MB</td><td>137.3 MB</td></tr><tr><td>Direct requirements</td><td>16</td><td>16</td></tr><tr><td>Locked packages</td><td>39</td><td>39</td></tr><tr><td>Personal frontend</td><td>legacy multi-page</td><td>8,583 bytes</td></tr></table><p class="warn">The small RSS improvement is not a package split: <code>closed_market_bootstrap</code> still transitively imports the legacy API. Dependency removal requires a later extraction of cTrader and execution functions.</p></div>
+<div class="card"><h2>Safety-gated cleanup</h2><p>The cleanup proposal is not registered with Alembic and was not executed. The isolated restore refused cleanup because verification/reset rows, a broker-test row, and sample rows remain. Recovery/Strategy Studio tables remain retained because source code still references them.</p><p>Database head: <code>20261010_0031</code> · candles: <code>176173</code> · events: <code>5690</code>.</p></div>
+<div class="card"><h2>Implemented</h2><ul><li>Owner-only auth store with no implicit table creation.</li><li>Owner-gated manual order and Auto controls.</li><li>Small responsive dashboard with EURUSD/XAUUSD charts.</li><li>Guarded cleanup preflight and isolated verification.</li><li>Native Render launcher at <code>harness/native/start-personal.sh</code>.</li></ul><p>Policy suite: <span class="ok">4 passed</span>; Python compile, JavaScript syntax and shell checks passed. The launcher has not been deployed.</p></div>
+</body>
+</html>

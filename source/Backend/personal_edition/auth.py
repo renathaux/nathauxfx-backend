@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from personal_edition.config import owner_email, owner_role
-from services.user_auth_service import (
+from personal_edition.auth_store import (
     authenticate,
     change_password,
     clear_session_cookie,
