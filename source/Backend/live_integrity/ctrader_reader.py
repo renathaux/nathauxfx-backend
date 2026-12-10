@@ -114,6 +114,7 @@ class Reader:
         # short receive window as the broker metadata reader so a quiet/stale
         # symbol cannot consume the entire recovery budget.
         quote_deadline = min(self.deadline, time.monotonic() + 3)
+        seen_types = set()
         for _ in range(100):
             if time.monotonic() >= quote_deadline:
                 break
@@ -124,6 +125,7 @@ class Reader:
             if len(raw) > 262144:
                 raise ValueError('BROKER_RESPONSE_TOO_LARGE')
             event = json.loads(raw)
+            seen_types.add(str(event.get('payloadType')))
             if event.get('payloadType') != 2131:
                 continue
             p = event.get('payload',{})
@@ -141,7 +143,8 @@ class Reader:
                 return dict(**values,server_timestamp=min(values['bid_timestamp'],values['ask_timestamp']),
                     received_at=time.time(),source='ProtoOASpotEvent',account_id=self.account,
                     environment=self.environment,symbol_id=record['symbol_id'],symbol_name=record['symbol_name'])
-        raise ValueError('BROKER_QUOTE_UNAVAILABLE')
+        suffix = '_'.join(sorted(seen_types))[:80] or 'NONE'
+        raise ValueError(f'BROKER_QUOTE_UNAVAILABLE_{suffix}')
 
     def historical_candles(self, symbol, timeframe, start, end):
         """Read bounded native trendbars for this fixed account only."""
