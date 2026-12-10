@@ -356,7 +356,8 @@ class ReadAdapters:
             raise RecoveryError('RECOVERY_DISCOVERY_TIMEOUT') from None
         except RecoveryError:
             raise
-        except Exception:
+        except Exception as exc:
+            print('PERSONAL_QUOTES_READ_FAILED =', {'error_type': type(exc).__name__})
             raise RecoveryError('RECOVERY_BROKER_READ_FAILED') from None
 
     def submissions(self,scope,claimed_at):

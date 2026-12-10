@@ -120,6 +120,67 @@ def personal_live_prices():
     }
 
 
+@router.get("/panel-data")
+@router.get("/dashboard-feed")
+def personal_panel_data():
+    """Serve a display-only dashboard snapshot without legacy recovery guards."""
+    import copy
+    import api
+
+    data = copy.deepcopy(api.PANEL_CACHE.get("data") or api.default_panel())
+    if not isinstance(data, dict):
+        data = api.default_panel()
+    quote_result = personal_live_prices()
+    prices = quote_result.get("live_prices") or {}
+    for symbol in ("EURUSD", "XAUUSD"):
+        plan = data.setdefault(symbol, {})
+        quote = prices.get(symbol) or {}
+        if isinstance(quote, dict):
+            bid, ask = quote.get("bid"), quote.get("ask")
+            try:
+                if bid is not None and ask is not None:
+                    plan["bid"], plan["ask"] = float(bid), float(ask)
+                    plan["price"] = (float(bid) + float(ask)) / 2.0
+                    plan["price_source"] = "PERSONAL_RECOVERY_V1"
+                    plan["live_price_available"] = True
+            except (TypeError, ValueError):
+                pass
+        plan.setdefault("signal", "WAIT")
+        plan.setdefault("signal_text", "WAIT (personal read-only runtime)")
+        plan.setdefault("market_condition", "DISPLAY_ONLY")
+    try:
+        from services.indicator_candle_display_reader import load_closed_indicator_candles
+        frames = load_closed_indicator_candles(
+            ["EURUSD", "XAUUSD"], ["5m", "15m", "1h"], limit=500
+        )
+        candles = {}
+        for symbol, symbol_frames in (frames or {}).items():
+            candles[symbol] = {}
+            for timeframe, frame in (symbol_frames or {}).items():
+                rows = []
+                for stamp, row in frame.tail(500).iterrows():
+                    rows.append({
+                        "timestamp": stamp.isoformat().replace("+00:00", "Z"),
+                        "open": float(row["Open"]), "high": float(row["High"]),
+                        "low": float(row["Low"]), "close": float(row["Close"]),
+                    })
+                candles[symbol][timeframe] = rows
+        if candles:
+            data["candles"] = candles
+    except Exception:
+        # Historical display is best-effort; never turn a read-only dashboard
+        # into an execution or authentication failure.
+        pass
+    data["_meta"] = {
+        "personal_edition": True,
+        "read_only": True,
+        "auto_trading": False,
+        "quote_source": quote_result.get("source"),
+        "quote_health": quote_result.get("live_price_health"),
+    }
+    return data
+
+
 def _personal_recovery_runtime():
     import api
     return getattr(api, "_personal_recovery_runtime", None)

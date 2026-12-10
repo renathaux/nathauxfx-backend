@@ -42,6 +42,7 @@ _PERSONAL_REPLACED_PATHS = {
     # The personal runtime owns read-only diagnostics for these paths so a
     # missing legacy capability cannot turn the dashboard into a 500.
     "/health-check", "/ctrader/status", "/ctrader-status", "/live-prices",
+    "/panel-data", "/dashboard-feed",
 }
 
 
