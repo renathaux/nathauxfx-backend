@@ -1353,8 +1353,24 @@ def fetch_ctrader_spot_snapshot(timeout_seconds=2.5):
     uses this bounded read-only subscription when that worker is unavailable;
     it never submits orders or mutates broker state.
     """
-    config = get_ctrader_config()
-    if not config:
+    hydrate_ctrader_tokens_from_storage()
+    settings = load_ctrader_account_settings()
+    account_id_text = str(
+        settings.get("active_account_id")
+        or os.getenv("ACTIVE_CTRADER_ACCOUNT_ID")
+        or os.getenv("CTRADER_ACCOUNT_ID")
+        or ""
+    ).strip()
+    account_env = get_active_ctrader_account_env()
+    config = {
+        "client_id": os.getenv("CTRADER_CLIENT_ID"),
+        "client_secret": os.getenv("CTRADER_CLIENT_SECRET"),
+        "access_token": os.getenv("CTRADER_ACCESS_TOKEN"),
+        "refresh_token": os.getenv("CTRADER_REFRESH_TOKEN"),
+        "account_id": account_id_text,
+        "env": account_env,
+    }
+    if not config["client_id"] or not config["client_secret"] or not config["access_token"] or not account_id_text:
         return {"live_prices": {}, "live_price_health": "UNAVAILABLE", "source": "ctrader_spot_request"}
     sock = None
     try:

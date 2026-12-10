@@ -136,8 +136,9 @@ def personal_live_prices():
             connector_result = fetch_ctrader_spot_snapshot()
         if isinstance(connector_result, dict):
             result = connector_result
+            reason = connector_result.get("reason")
     except Exception:
-        pass
+        reason = "PERSONAL_CTRADER_SPOT_READ_FAILED"
     if not result and runtime is not None:
         try:
             result = dict(runtime.quotes())
@@ -152,8 +153,8 @@ def personal_live_prices():
         "live_price_last_update": result.get("observed_at") if isinstance(result, dict) else None,
         "read_only": True,
         "stream_started": False,
-        "reason": reason or (None if prices else "PERSONAL_RECOVERY_QUARANTINED"),
-        "source": "personal_recovery_v1",
+        "reason": reason or (None if prices else "PERSONAL_CTRADER_SPOT_UNAVAILABLE"),
+        "source": result.get("source", "personal_recovery_v1"),
     }
 
 

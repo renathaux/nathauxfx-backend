@@ -10311,9 +10311,10 @@ def get_frontend_origin(request: Request | None = None):
         host = forwarded_host or request.headers.get("host") or request.url.netloc
         if host:
             return f"{scheme}://{host}".rstrip("/")
-    # This is only reachable for local callback diagnostics; deployed OAuth
-    # callbacks always have a request origin or RENDER_EXTERNAL_URL.
-    return "http://127.0.0.1:5501"
+    # A request origin is always available to the deployed OAuth callback. If
+    # a non-request diagnostic calls this helper, return a relative same-origin
+    # base rather than sending a user to a hardcoded localhost page.
+    return ""
 
 
 def get_frontend_redirect_url(status, request: Request | None = None):
