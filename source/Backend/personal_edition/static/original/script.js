@@ -1402,6 +1402,7 @@ async function authenticatedSettingsFetch(url, options = {}) {
   if (!await ensureFlowSignalSession()) return null;
   const send = () => fetch(url, {
     ...options,
+    timeoutMs: options.timeoutMs || 30000,
     headers: { ...(options.headers || {}), ...newsModeAuthHeaders() },
   });
   let response = await send();
@@ -10263,7 +10264,8 @@ async function refreshPanel() {
 
     const res = await fetch(API_URL, {
       method: "GET",
-      cache: "no-store"
+      cache: "no-store",
+      timeoutMs: 30000,
     });
 
     console.log("✅ Response status:", res.status);
