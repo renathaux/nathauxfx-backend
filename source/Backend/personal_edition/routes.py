@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import threading
 import time
+import numbers
 from datetime import datetime, timezone, timedelta
 from typing import Literal
 
@@ -26,12 +27,22 @@ _PERSONAL_PANEL_EVAL_TTL_SECONDS = 12.0
 
 def _personal_json_safe(value):
     """Convert evaluator/pandas scalar values into JSON-safe primitives."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
     if isinstance(value, dict):
         return {str(key): _personal_json_safe(item) for key, item in value.items()}
     if isinstance(value, (list, tuple, set)):
         return [_personal_json_safe(item) for item in value]
     if isinstance(value, datetime):
         return value.isoformat()
+    # numpy arrays and pandas extension arrays expose ``tolist``.  Resolve
+    # these before the framework encoder tries to inspect them as objects.
+    tolist = getattr(value, "tolist", None)
+    if callable(tolist):
+        try:
+            return _personal_json_safe(tolist())
+        except Exception:
+            pass
     # numpy.bool_, numpy.float64, numpy.int64 and similar scalar wrappers
     # expose ``item``.  Resolve them before FastAPI's encoder sees them; the
     # latter attempts to iterate numpy.bool_ and raises a 500 response.
@@ -43,7 +54,12 @@ def _personal_json_safe(value):
                 return _personal_json_safe(primitive)
         except Exception:
             pass
-    return value
+    if isinstance(value, numbers.Number):
+        return float(value)
+    # Last-resort safety for a third-party scalar/object that cannot be
+    # represented by FastAPI's JSON encoder.  The dashboard remains truthful
+    # about the surrounding evaluation while this field is rendered as text.
+    return str(value)
 
 
 def _personal_strategy_panel_snapshot():
