@@ -42,7 +42,7 @@
       try {
         const coverageResponse = await fetch(
           `${backend}/research/historical/coverage?symbol=${symbol}&timeframe=${timeframe}`,
-          { credentials: "include", cache: "no-store" }
+          { credentials: "include", cache: "no-store", headers: authenticatedHeaders() }
         );
         if (coverageResponse.ok) coverage = await coverageResponse.json();
       } catch (_) {
