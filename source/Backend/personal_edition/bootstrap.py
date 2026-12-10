@@ -46,6 +46,7 @@ _PERSONAL_REPLACED_PATHS = {
     # The personal runtime owns read-only diagnostics for these paths so a
     # missing legacy capability cannot turn the dashboard into a 500.
     "/health-check", "/ctrader/status", "/ctrader-status", "/live-prices",
+    "/auto-trade-status",
     "/panel-data", "/dashboard-feed",
     # Account-management handlers are reinstalled owner-gated below so they
     # can use the personal registry instead of commercial recovery state.
