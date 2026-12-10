@@ -401,6 +401,34 @@ def personal_panel_data():
     # The evaluator already carries the exact closed cTrader frames used by
     # the strategy. Do not replace them with the older display-only cache.
     data["candles"] = data.get("candles") if isinstance(data.get("candles"), dict) else {}
+    # Preserve the evaluator's timing diagnostics at the panel level because
+    # the original frontend renders these fields from ``_meta`` rather than
+    # reaching into each symbol plan.  These are observations of the real
+    # evaluation, not inferred freshness values.
+    cycles = {
+        symbol: (data.get(symbol) or {}).get("strategy_cycle") or {}
+        for symbol in ("EURUSD", "XAUUSD")
+    }
+    decision_timestamps = {
+        symbol: cycle.get("evaluation_time")
+        for symbol, cycle in cycles.items()
+        if cycle.get("evaluation_time")
+    }
+    evaluated_m15_candles = {
+        symbol: cycle.get("evaluated_m15_candle")
+        for symbol, cycle in cycles.items()
+        if cycle.get("evaluated_m15_candle")
+    }
+    evaluation_age = (
+        max(0.0, time.time() - _PERSONAL_PANEL_EVAL_AT)
+        if _PERSONAL_PANEL_EVAL_AT
+        else None
+    )
+    evaluation_iso = (
+        datetime.fromtimestamp(_PERSONAL_PANEL_EVAL_AT, tz=timezone.utc).isoformat()
+        if _PERSONAL_PANEL_EVAL_AT
+        else None
+    )
     data["_meta"] = {
         "personal_edition": True,
         "read_only": True,
@@ -409,6 +437,10 @@ def personal_panel_data():
         "strategy_evaluated_at": _PERSONAL_PANEL_EVAL_AT or None,
         "strategy_evaluation_error": _PERSONAL_PANEL_EVAL_ERROR,
         "strategy_evaluation_pending": evaluation_source == "evaluation_pending",
+        "cache_age_seconds": evaluation_age,
+        "last_successful_refresh": evaluation_iso,
+        "backend_decision_timestamps": decision_timestamps,
+        "evaluated_m15_candles": evaluated_m15_candles,
         "quote_source": quote_result.get("source"),
         "quote_health": quote_result.get("live_price_health"),
         "live_prices": prices,
