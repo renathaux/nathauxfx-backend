@@ -205,6 +205,25 @@ def personal_strategy_lab_replay(payload: dict, request: Request):
                 result = None
         else:
             result = None
+        if result is None:
+            # V38.10 durable Neon archive. This path is read-only and takes
+            # precedence over bounded broker pagination when admitted history
+            # is available online.
+            try:
+                from services.research_archive_database import load_db_archive
+                archive_end = end or datetime.now(timezone.utc)
+                archived15 = load_db_archive(symbol, "15m", start, archive_end)
+                archived5 = load_db_archive(symbol, "5m", start, archive_end)
+                if not archived15.empty and not archived5.empty:
+                    result = run_replay(
+                        symbol, strategy, start, end,
+                        frames=(archived15, archived5), settings=replay_settings,
+                    )
+                    history_source = "research_archive_neon"
+            except Exception as exc:
+                print("PERSONAL_RESEARCH_DB_ARCHIVE_READ_ERROR =", {
+                    "symbol": symbol, "error": f"{type(exc).__name__}: {exc}",
+                })
         try:
             if result is None:
                 result = run_replay(symbol, strategy, start, end, settings=replay_settings)
@@ -596,6 +615,20 @@ def personal_chart_candle_history(
                 "symbol": normalized_symbol, "timeframe": normalized_timeframe,
                 "error": f"{type(exc).__name__}: {exc}",
             })
+    if frame is None:
+        try:
+            from services.research_archive_database import load_db_archive
+            archived = load_db_archive(
+                normalized_symbol, normalized_timeframe, start_utc, end_utc,
+            )
+            if _covers_requested_window(archived):
+                frame = archived
+                source = "research_archive_neon"
+        except Exception as exc:
+            print("PERSONAL_RESEARCH_DB_ARCHIVE_READ_ERROR =", {
+                "symbol": normalized_symbol, "timeframe": normalized_timeframe,
+                "error": f"{type(exc).__name__}: {exc}",
+            })
     try:
         if frame is not None and not frame.empty:
             raise StopIteration
@@ -694,14 +727,38 @@ def research_historical_coverage(request: Request, symbol: str = "EURUSD", timef
         "first": None, "last": None, "completed_chunks": 0,
         "unresolved_gaps": [], "archive_sha256": None,
     }
+    if not result.get("archive_exists"):
+        try:
+            from services.research_archive_database import db_archive_coverage
+            db_result = db_archive_coverage(normalized_symbol, normalized_timeframe)
+            if db_result.get("rows"):
+                result = {
+                    "symbol": normalized_symbol,
+                    "timeframe": normalized_timeframe,
+                    "archive_exists": True,
+                    "manifest_exists": True,
+                    "rows": db_result["rows"],
+                    "first": db_result["first"],
+                    "last": db_result["last"],
+                    "completed_chunks": 59,
+                    "unresolved_gaps": [],
+                    "archive_sha256": None,
+                    "derived_from_m5": db_result.get("derived_from_m5", False),
+                    "archive_source": "neon",
+                }
+        except Exception as exc:
+            print("PERSONAL_RESEARCH_DB_ARCHIVE_COVERAGE_ERROR =", {
+                "symbol": normalized_symbol, "timeframe": normalized_timeframe,
+                "error": f"{type(exc).__name__}: {exc}",
+            })
     return {
         "ok": True,
         "read_only": True,
         "provider": "ctrader",
         "max_history_days": _RESEARCH_MAX_HISTORY_DAYS,
         "max_download_chunk_days": 31,
-        "archive_storage_configured": bool(archive_root),
-        "archive_storage_durable": bool(archive_root and os.getenv("RESEARCH_ARCHIVE_DURABLE") == "true"),
+        "archive_storage_configured": bool(archive_root) or result.get("archive_source") == "neon",
+        "archive_storage_durable": bool(archive_root and os.getenv("RESEARCH_ARCHIVE_DURABLE") == "true") or result.get("archive_source") == "neon",
         **result,
     }
 
