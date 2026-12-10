@@ -260,8 +260,13 @@ def personal_panel_data():
             for timeframe, frame in (symbol_frames or {}).items():
                 rows = []
                 for stamp, row in frame.tail(500).iterrows():
+                    stamp_utc = stamp.to_pydatetime() if hasattr(stamp, "to_pydatetime") else stamp
+                    if stamp_utc.tzinfo is None:
+                        stamp_utc = stamp_utc.replace(tzinfo=timezone.utc)
+                    stamp_utc = stamp_utc.astimezone(timezone.utc)
                     rows.append({
-                        "timestamp": stamp.isoformat().replace("+00:00", "Z"),
+                        "timestamp": stamp_utc.isoformat().replace("+00:00", "Z"),
+                        "time": int(stamp_utc.timestamp()),
                         "open": float(row["Open"]), "high": float(row["High"]),
                         "low": float(row["Low"]), "close": float(row["Close"]),
                     })
@@ -278,6 +283,8 @@ def personal_panel_data():
         "auto_trading": False,
         "quote_source": quote_result.get("source"),
         "quote_health": quote_result.get("live_price_health"),
+        "live_prices": prices,
+        "live_price_last_update": quote_result.get("live_price_last_update"),
     }
     return data
 

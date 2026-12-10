@@ -12161,8 +12161,13 @@ function getChartCandles(rawData, symbol = currentChartSymbol, timeframe = curre
   const history = twoMonthChartHistory[`${symbol}_${timeframe}`] || [];
   const mergedByTime = new Map();
   [...history, ...liveCandles].forEach((candle) => {
-    if (Number.isFinite(Number(candle?.time))) {
-      mergedByTime.set(Number(candle.time), candle);
+    const timestamp = Number.isFinite(Number(candle?.time))
+      ? Number(candle.time)
+      : Number.isFinite(Date.parse(candle?.timestamp))
+        ? Math.floor(Date.parse(candle.timestamp) / 1000)
+        : null;
+    if (Number.isFinite(timestamp)) {
+      mergedByTime.set(timestamp, { ...candle, time: timestamp });
     }
   });
   const candles = Array.from(mergedByTime.values()).sort(
