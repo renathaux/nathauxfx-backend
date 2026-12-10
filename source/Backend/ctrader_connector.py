@@ -1413,9 +1413,14 @@ def fetch_ctrader_spot_snapshot(timeout_seconds=2.5):
             if not symbol:
                 continue
             bid, ask = payload.get("bid"), payload.get("ask")
-            try:
-                bid_value, ask_value = float(bid), float(ask)
-            except (TypeError, ValueError):
+            # cTrader spot prices are integer-scaled on the wire.  The
+            # existing live-tick path normalizes them with the broker's
+            # 1e-5 price scale; the one-shot Personal Edition path must use
+            # the same conversion or it would expose EURUSD as ~108,000 and
+            # XAUUSD as ~377,000,000.
+            bid_value = normalize_live_price(bid)
+            ask_value = normalize_live_price(ask)
+            if bid_value is None or ask_value is None:
                 continue
             received_at = time.time()
             prices[symbol] = {
