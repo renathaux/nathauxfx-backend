@@ -71,10 +71,22 @@ def personal_health_check():
 @router.get("/ctrader/status")
 @router.get("/ctrader-status")
 def personal_ctrader_status():
-    """Return the last bounded broker observation without legacy token lookup."""
+    """Return the currently selected owner account's broker observation."""
     import api
     recovery = _personal_recovery_snapshot()
     account = recovery.get("account") or {}
+    try:
+        snapshot = api.get_ctrader_account_snapshot()
+        if isinstance(snapshot, dict) and snapshot.get("account_id"):
+            account = {**account, **snapshot}
+    except Exception:
+        # Account discovery remains usable even if a selected-account snapshot
+        # is temporarily unavailable; Personal Recovery remains the safety
+        # authority for automatic execution.
+        pass
+    from ctrader_connector import load_ctrader_account_settings
+    settings = load_ctrader_account_settings()
+    active_id = settings.get("active_account_id") or account.get("account_id")
     return {
         "connected": bool(account),
         "auth_ok": bool(account),
@@ -82,11 +94,11 @@ def personal_ctrader_status():
         "execution_ready": False,
         "degraded": recovery.get("status") != "MANAGEMENT_READY",
         "reason": recovery.get("reason") or "personal recovery observation",
-        "account_id": account.get("account_id"),
-        "active_account_id": account.get("account_id"),
-        "authorized_account_ids": [account.get("account_id")] if account.get("account_id") else [],
-        "selected_account_source": "personal_recovery_v1" if account else None,
-        "is_active_account_authorized": bool(account),
+        "account_id": active_id,
+        "active_account_id": active_id,
+        "authorized_account_ids": [str(item.get("account_id")) for item in settings.get("accounts", []) if item.get("account_id")],
+        "selected_account_source": "personal_account_registry" if active_id else None,
+        "is_active_account_authorized": bool(active_id),
         "live_positions_count": len(account.get("positions") or []),
         "snapshot_source": "personal_recovery_v1",
         "personal_recovery": recovery,
@@ -97,11 +109,18 @@ def personal_ctrader_status():
 
 @router.get("/live-prices")
 def personal_live_prices():
-    """Read fresh quotes through the personal fixed-account reader only."""
+    """Read fresh quotes for the currently selected owner account."""
     runtime = _personal_recovery_runtime()
     result = {}
     reason = None
-    if runtime is not None:
+    try:
+        import api
+        connector_result = api.get_live_prices()
+        if isinstance(connector_result, dict):
+            result = connector_result
+    except Exception:
+        pass
+    if not result and runtime is not None:
         try:
             result = dict(runtime.quotes())
         except Exception as exc:
@@ -340,37 +359,27 @@ def personal_accounts(request: Request):
     that bounded observation as the authoritative single-owner account list.
     """
     require_owner(request)
-    runtime = _personal_recovery_runtime()
-    if runtime is None:
-        raise HTTPException(status_code=503, detail="PERSONAL_RECOVERY_V1_NOT_READY")
-    outcome = runtime.result()
-    account = outcome.account or {}
-    account_id = str(account.get("account_id") or "").strip()
-    if outcome.status != "MANAGEMENT_READY" or not account_id:
-        raise HTTPException(
-            status_code=423,
-            detail=outcome.reason or "PERSONAL_RECOVERY_READ_ONLY_QUARANTINE",
-        )
-    environment = str(account.get("environment") or "demo").lower()
-    row = {
-        "account_id": account_id,
-        "id": account_id,
-        "env": environment,
-        "mode": environment,
-        "environment": environment,
-        "balance": account.get("balance"),
-        "equity": account.get("equity"),
-        "is_active": True,
-        "authorized": True,
-        "read_only": True,
-    }
+    import api
+    result = api.fetch_ctrader_accounts(refresh=False)
+    if result.get("ok") is False:
+        raise HTTPException(status_code=503, detail=result.get("reason") or "CTRADER_ACCOUNT_LIST_UNAVAILABLE")
+    active_id = result.get("active_account_id")
+    rows = []
+    for item in result.get("accounts") or []:
+        row = dict(item)
+        row.setdefault("id", row.get("account_id"))
+        row.setdefault("environment", row.get("env") or row.get("mode") or "demo")
+        row["is_active"] = str(row.get("account_id")) == str(active_id)
+        # Account discovery is read-only until the selected account completes
+        # Personal Recovery V1.  OAuth/account switching never grants entry.
+        row["read_only"] = True
+        rows.append(row)
     return {
-        "ok": True,
+        **result,
         "personal_edition": True,
-        "source": "personal_recovery_v1",
-        "active_account_id": account_id,
-        "active_account_env": environment,
-        "accounts": [row],
+        "source": "personal_account_registry",
+        "active_account_id": active_id,
+        "accounts": rows,
     }
 
 
@@ -380,32 +389,83 @@ def personal_select_account(payload: dict, request: Request):
     account_id = str(payload.get("account_id") or "").strip()
     if not account_id:
         raise HTTPException(status_code=422, detail="ACCOUNT_ID_REQUIRED")
-    runtime = _personal_recovery_runtime()
-    if runtime is None:
-        raise HTTPException(status_code=503, detail="PERSONAL_RECOVERY_V1_NOT_READY")
-    outcome = runtime.result()
-    account = outcome.account or {}
-    active_id = str(account.get("account_id") or "").strip()
-    if outcome.status != "MANAGEMENT_READY" or not active_id:
-        raise HTTPException(status_code=423, detail=outcome.reason or "PERSONAL_RECOVERY_READ_ONLY_QUARANTINE")
-    if account_id != active_id:
-        raise HTTPException(status_code=409, detail="PERSONAL_ACCOUNT_SELECTION_FIXED")
-    # A single-account selection is a safe no-op.  It must never call the
-    # legacy multi-account synchronizer, and Auto Trading remains disabled.
-    return {
-        "ok": True,
-        "personal_edition": True,
-        "source": "personal_recovery_v1",
-        "account": {
-            "account_id": active_id,
-            "env": str(account.get("environment") or "demo").lower(),
-            "mode": str(account.get("environment") or "demo").lower(),
-            "balance": account.get("balance"),
-            "equity": account.get("equity"),
-            "read_only": True,
-        },
-        "auto_enabled": False,
-    }
+    import api
+    result = api.set_active_ctrader_account(account_id, refresh_snapshot=False)
+    if not result.get("ok"):
+        raise HTTPException(status_code=409, detail=result.get("reason") or "CTRADER_ACCOUNT_SELECTION_FAILED")
+    # Switching accounts always disables automatic execution. Personal
+    # Recovery must be re-authorized independently for the new account.
+    try:
+        api.LIVE_AUTO_TRADE_ENABLED["enabled"] = False
+        api.save_auto_trade_state(updated_by="personal_owner", request_source="personal_account_switch", reason="account_switched")
+    except Exception:
+        pass
+    return {"ok": True, "personal_edition": True, "source": "personal_account_registry", **result, "auto_enabled": False}
+
+
+def _owner_account_refresh(request: Request, *, refresh: bool):
+    require_owner(request)
+    import api
+    result = api.fetch_ctrader_accounts(refresh=refresh)
+    if refresh and result.get("ok"):
+        api.sync_ctrader_account_state(force=True)
+    return {**result, "personal_edition": True, "source": "personal_account_registry"}
+
+
+@router.get("/ctrader/connect")
+@router.get("/connect-ctrader")
+def personal_ctrader_connect(request: Request):
+    require_owner(request)
+    import api
+    return api.build_ctrader_authorization_url()
+
+
+@router.get("/ctrader/callback")
+def personal_ctrader_callback(request: Request):
+    require_owner(request)
+    import api
+    return api.ctrader_oauth_callback(request)
+
+
+@router.get("/ctrader/accounts")
+def personal_ctrader_accounts(request: Request):
+    return _owner_account_refresh(request, refresh=False)
+
+
+@router.get("/ctrader/accounts/refresh")
+@router.get("/refresh-ctrader-accounts")
+def personal_ctrader_accounts_refresh(request: Request):
+    return _owner_account_refresh(request, refresh=True)
+
+
+@router.post("/ctrader/accounts/active")
+def personal_ctrader_accounts_active(payload: dict, request: Request):
+    return personal_select_account(payload, request)
+
+
+@router.post("/ctrader/accounts/forget")
+def personal_ctrader_accounts_forget(payload: dict, request: Request):
+    require_owner(request, csrf=True)
+    import api
+    result = api.forget_ctrader_account(payload.get("accountId") or payload.get("account_id"))
+    return {**result, "personal_edition": True, "source": "personal_account_registry"}
+
+
+@router.post("/ctrader/accounts/clear")
+def personal_ctrader_accounts_clear(request: Request):
+    require_owner(request, csrf=True)
+    import api
+    result = api.clear_ctrader_saved_accounts()
+    return {**result, "personal_edition": True, "source": "personal_account_registry"}
+
+
+@router.post("/ctrader/disconnect")
+@router.post("/disconnect-ctrader")
+def personal_ctrader_disconnect(request: Request):
+    require_owner(request, csrf=True)
+    import api
+    result = api.disconnect_ctrader()
+    return {**result, "personal_edition": True, "source": "personal_account_registry"}
 
 
 @router.get("/personal/strategy")

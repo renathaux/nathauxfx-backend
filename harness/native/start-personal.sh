@@ -9,6 +9,10 @@ set -eu
 : "${PERSONAL_OWNER_EMAIL:?PERSONAL_OWNER_EMAIL is required; refusing a multi-user fallback}"
 : "${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}"
 
+# Personal account management uses its own durable Neon registry. It never
+# reads or writes commercial checkpoint files.
+export NATHAUXFX_PERSONAL_RUNTIME=1
+
 cd "$(dirname "$0")/../../source/Backend"
 python -B -m startup_recovery.migrate
 exec uvicorn personal_edition.bootstrap:create_app --factory \

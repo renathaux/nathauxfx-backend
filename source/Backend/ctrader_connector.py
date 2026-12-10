@@ -30,6 +30,9 @@ from paths import CANDLE_CACHE_DIR, DATA_DIR
 from services.broker_account_state_service import (
     load_active_account_selection,
     save_active_account_selection,
+    load_personal_ctrader_account_state,
+    save_personal_ctrader_account_state,
+    clear_personal_ctrader_account_state,
 )
 from services.ctrader_token_service import (
     clear_tokens as clear_durable_ctrader_tokens,
@@ -47,6 +50,10 @@ except ImportError:
 ENV_PATH = Path(__file__).resolve().parent / ".env"
 CTRADER_ACCOUNTS_PATH = DATA_DIR / "ctrader_accounts.json"
 CTRADER_CANDLE_CACHE_DIR = CANDLE_CACHE_DIR
+
+
+def _personal_account_registry_enabled():
+    return str(os.getenv("NATHAUXFX_PERSONAL_RUNTIME", "")).strip().lower() in {"1", "true", "yes", "on"}
 
 def read_env_file_values():
     values = {}
@@ -533,6 +540,30 @@ def get_ctrader_connection_snapshot():
     }
 
 def load_ctrader_account_settings():
+    if _personal_account_registry_enabled():
+        state = load_personal_ctrader_account_state()
+        settings = dict(DEFAULT_CTRADER_ACCOUNT_SETTINGS)
+        settings.update({
+            "accounts": state.get("accounts", []),
+            "forgotten_account_ids": state.get("forgotten_account_ids", []),
+            "last_refresh": state.get("last_refresh"),
+        })
+        durable_selection = load_active_account_selection()
+        if "active_account_id" in durable_selection:
+            settings["active_account_id"] = durable_selection["active_account_id"]
+            settings["active_account_env"] = durable_selection.get("active_account_env")
+            settings["_durable_selection_authoritative"] = True
+            settings["selection_revision"] = durable_selection.get("selection_revision")
+        selected_id = settings.get("active_account_id") or os.getenv("CTRADER_ACCOUNT_ID")
+        if selected_id and not any(str(item.get("account_id")) == str(selected_id) for item in settings["accounts"]):
+            settings["accounts"].append({
+                "account_id": str(selected_id),
+                "env": settings.get("active_account_env") or os.getenv("CTRADER_ENV", "demo"),
+                "mode": settings.get("active_account_env") or os.getenv("CTRADER_ENV", "demo"),
+                "status": "active",
+                "authorized": True,
+            })
+        return settings
     from startup_recovery.checkpoint_store import read_runtime
     from startup_recovery.types import RecoveryError
     data = read_runtime(CTRADER_ACCOUNTS_PATH, 'ctrader_accounts')
@@ -565,6 +596,19 @@ def load_ctrader_account_settings():
     return settings
 
 def save_ctrader_account_settings(settings, *, persist_selection=False):
+    if _personal_account_registry_enabled():
+        payload = dict(DEFAULT_CTRADER_ACCOUNT_SETTINGS)
+        payload.update(settings or {})
+        save_personal_ctrader_account_state(
+            payload.get("accounts", []),
+            payload.get("forgotten_account_ids", []),
+        )
+        if persist_selection:
+            save_active_account_selection(
+                payload.get("active_account_id"),
+                payload.get("active_account_env"),
+            )
+        return payload
     payload = dict(DEFAULT_CTRADER_ACCOUNT_SETTINGS)
     payload.update(settings or {})
     payload.pop("_durable_selection_authoritative", None)
@@ -937,6 +981,8 @@ def clear_ctrader_saved_accounts():
     settings["accounts"] = []
     settings["forgotten_account_ids"] = []
     settings["last_refresh"] = None
+    if _personal_account_registry_enabled():
+        clear_personal_ctrader_account_state()
     save_ctrader_account_settings(settings, persist_selection=True)
 
     os.environ.pop("ACTIVE_CTRADER_ACCOUNT_ID", None)

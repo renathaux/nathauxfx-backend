@@ -25,6 +25,7 @@ _ALLOWED_EXACT = {
     "/ctrader/accounts/refresh",
     "/ctrader/disconnect", "/connect-ctrader", "/refresh-ctrader-accounts",
     "/disconnect-ctrader",
+    "/ctrader/accounts/active", "/ctrader/accounts/forget", "/ctrader/accounts/clear",
     "/panel-data", "/dashboard-feed", "/chart/live-ticks",
     "/chart/candles-history", "/chart/candles-window",
     "/live-prices", "/auto-trade-status", "/settings/auto-trade-state",
@@ -45,6 +46,12 @@ _PERSONAL_REPLACED_PATHS = {
     # missing legacy capability cannot turn the dashboard into a 500.
     "/health-check", "/ctrader/status", "/ctrader-status", "/live-prices",
     "/panel-data", "/dashboard-feed",
+    # Account-management handlers are reinstalled owner-gated below so they
+    # can use the personal registry instead of commercial recovery state.
+    "/ctrader/connect", "/ctrader/callback", "/ctrader/accounts",
+    "/ctrader/accounts/refresh", "/ctrader/disconnect",
+    "/ctrader/accounts/active", "/ctrader/accounts/forget", "/ctrader/accounts/clear",
+    "/connect-ctrader", "/refresh-ctrader-accounts", "/disconnect-ctrader",
 }
 
 

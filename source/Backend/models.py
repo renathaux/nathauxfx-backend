@@ -421,6 +421,17 @@ class CTraderOAuthToken(Base):
     updated_by = Column(String(255), nullable=False)
 
 
+class PersonalCTraderAccount(Base):
+    """Durable cTrader accounts discovered for the single owner."""
+    __tablename__ = "personal_ctrader_accounts"
+    account_id = Column(String(100), primary_key=True)
+    environment = Column(String(10), primary_key=True)
+    payload = Column(JSON, nullable=False)
+    forgotten = Column(Boolean, nullable=False, default=False, server_default="false")
+    updated_at = Column(DateTime(timezone=True), nullable=False)
+    updated_by = Column(String(255), nullable=False)
+
+
 class StrategyCycleDiagnostic(Base):
     """Durable, read-only audit snapshot for one strategy evaluation cycle."""
 
