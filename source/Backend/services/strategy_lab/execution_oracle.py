@@ -9,7 +9,7 @@ same-candle stop and target are both touched, the result is explicitly
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import isfinite
+from math import floor, isfinite
 
 
 @dataclass(frozen=True)
@@ -18,6 +18,9 @@ class InstrumentSpec:
     point_size: float
     price_decimals: int
     value_per_price_unit: float
+    volume_step: float | None = None
+    min_volume: float | None = None
+    max_volume: float | None = None
 
 
 @dataclass(frozen=True)
@@ -55,7 +58,19 @@ def calculate_quantity(*, balance, risk_percent, entry, stop, spec: InstrumentSp
     if distance <= 0 or spec.value_per_price_unit <= 0:
         raise ValueError("stop distance and broker value_per_price_unit are required")
     risk_amount = balance * risk_percent / 100.0
-    return risk_amount / (distance * float(spec.value_per_price_unit))
+    raw_quantity = risk_amount / (distance * float(spec.value_per_price_unit))
+    if spec.volume_step is not None and float(spec.volume_step) > 0:
+        step = float(spec.volume_step)
+        # Tolerate binary representation noise at an exact broker step while
+        # still rounding down for genuinely larger risk.
+        raw_quantity = floor((raw_quantity / step) + 1e-9) * step
+    if raw_quantity <= 0:
+        raise ValueError("risk budget is below the broker volume step")
+    if spec.min_volume is not None and raw_quantity < float(spec.min_volume):
+        raise ValueError("calculated quantity is below broker minimum volume")
+    if spec.max_volume is not None and raw_quantity > float(spec.max_volume):
+        raise ValueError("calculated quantity exceeds broker maximum volume")
+    return raw_quantity
 
 
 def prepare_fill(*, side, balance, risk_percent, entry, stop, target, spec: InstrumentSpec, costs=CostModel()):

@@ -4,6 +4,7 @@ import os
 import threading
 import time
 import numbers
+import math
 from datetime import datetime, timezone, timedelta
 from typing import Literal
 
@@ -26,6 +27,64 @@ _PERSONAL_PANEL_EVAL_ERROR = None
 _PERSONAL_PANEL_EVAL_TTL_SECONDS = 12.0
 _PERSONAL_PANEL_EVAL_THREAD = None
 _RESEARCH_MAX_HISTORY_DAYS = 1825
+
+
+def _replay_execution_context(symbol, payload):
+    """Read broker metadata for research only; never invent execution inputs."""
+    context = {}
+    try:
+        from ctrader_connector import (
+            get_ctrader_symbol_risk_metadata,
+            get_ctrader_account_snapshot,
+        )
+        metadata = get_ctrader_symbol_risk_metadata(symbol)
+        if isinstance(metadata, dict):
+            context["broker_metadata_observation"] = {
+                "ok": bool(metadata.get("ok")),
+                "source": metadata.get("metadata_source"),
+                "reason": metadata.get("reason"),
+                "symbol": metadata.get("symbol", symbol),
+                "currency": metadata.get("currency"),
+                "tick_size": metadata.get("tick_size"),
+                "tick_value": metadata.get("tick_value"),
+                "pip_size": metadata.get("pip_size"),
+                "pip_value_per_lot": metadata.get("pip_value_per_lot"),
+                "lot_size": metadata.get("lot_size"),
+                "min_volume_units": metadata.get("min_volume_units"),
+                "max_volume_units": metadata.get("max_volume_units"),
+                "volume_step_units": metadata.get("volume_step_units"),
+            }
+            if metadata.get("ok") and metadata.get("metadata_source") == "ctrader":
+                tick_size = float(metadata["tick_size"])
+                pip_size = float(metadata["pip_size"])
+                context["broker_instrument_spec"] = {
+                    "symbol": metadata.get("symbol", symbol),
+                    "point_size": tick_size,
+                    "price_decimals": max(0, int(round(-math.log10(tick_size)))),
+                    "value_per_price_unit": float(metadata["pip_value_per_lot"]) / pip_size,
+                    "volume_step": metadata.get("volume_step_lots"),
+                    "min_volume": metadata.get("min_lot"),
+                    "max_volume": metadata.get("max_lot"),
+                }
+        snapshot = get_ctrader_account_snapshot()
+        if isinstance(snapshot, dict):
+            context["broker_account_currency"] = snapshot.get("currency")
+            balance = snapshot.get("balance")
+            if balance is not None:
+                context["starting_balance"] = float(balance)
+    except Exception as exc:
+        context["broker_metadata_observation"] = {
+            "ok": False, "source": None,
+            "reason": f"{type(exc).__name__}", "symbol": symbol,
+        }
+    # An explicit research balance can be supplied by an owner for a fixed
+    # comparison.  It never overrides a live broker observation accidentally.
+    if payload.get("starting_balance") is not None:
+        try:
+            context["starting_balance"] = float(payload["starting_balance"])
+        except (TypeError, ValueError):
+            pass
+    return context
 
 
 def _personal_json_safe(value):
@@ -129,6 +188,7 @@ def personal_strategy_lab_replay(payload: dict, request: Request):
             raise ValueError("timezone is required")
         if end is not None and end <= start:
             raise ValueError("end must be after start")
+        replay_settings = _replay_execution_context(symbol, payload)
         history_source = "indicator_candle_store"
         archive_root = os.getenv("RESEARCH_ARCHIVE_ROOT")
         if archive_root:
@@ -136,7 +196,10 @@ def personal_strategy_lab_replay(payload: dict, request: Request):
             archived15 = load_archive(archive_root, symbol, "15m", start, end)
             archived5 = load_archive(archive_root, symbol, "5m", start, end)
             if not archived15.empty and not archived5.empty:
-                result = run_replay(symbol, strategy, start, end, frames=(archived15, archived5))
+                result = run_replay(
+                    symbol, strategy, start, end,
+                    frames=(archived15, archived5), settings=replay_settings,
+                )
                 history_source = "research_archive"
             else:
                 result = None
@@ -144,7 +207,7 @@ def personal_strategy_lab_replay(payload: dict, request: Request):
             result = None
         try:
             if result is None:
-                result = run_replay(symbol, strategy, start, end)
+                result = run_replay(symbol, strategy, start, end, settings=replay_settings)
         except ValueError as exc:
             # Strategy Lab historically reads the immutable IndicatorCandle
             # table.  Personal Edition chart history can be supplied directly
@@ -164,7 +227,8 @@ def personal_strategy_lab_replay(payload: dict, request: Request):
             if frame15 is None or frame5 is None or frame15.empty or frame5.empty:
                 raise
             result = run_replay(
-                symbol, strategy, start, end, frames=(frame15, frame5)
+                symbol, strategy, start, end, frames=(frame15, frame5),
+                settings=replay_settings,
             )
             history_source = "ctrader_closed_candles_fallback"
         result["history_source"] = history_source

@@ -7,6 +7,12 @@ import pandas as pd
 
 from services.strategy_settings_service import defaults, get_strategy_settings
 from . import production_math
+from .execution_oracle import (
+    CostModel,
+    InstrumentSpec,
+    prepare_fill,
+    resolve_ohlc_candle,
+)
 
 # Keep these baseline aliases for backwards-compatible tests and callers that
 # monkeypatch the Phase 1 replay seams.
@@ -44,6 +50,109 @@ AVAILABLE_STRATEGIES = {
 def _utc(value):
     stamp = pd.Timestamp(value)
     return stamp.tz_localize("UTC") if stamp.tzinfo is None else stamp.tz_convert("UTC")
+
+
+def _oracle_spec(settings, symbol):
+    """Build an oracle specification only from explicit broker metadata.
+
+    Replay must not guess contract size, value-per-price-unit, commission, or
+    account balance.  Missing metadata is represented as an unavailable oracle
+    rather than silently producing misleading dollar results.
+    """
+    raw = settings.get("broker_instrument_spec") or settings.get("instrument_spec") or {}
+    if not isinstance(raw, dict):
+        return None, "missing_broker_instrument_spec"
+    required = ("point_size", "price_decimals", "value_per_price_unit")
+    if any(raw.get(key) is None for key in required):
+        return None, "missing_broker_instrument_spec"
+    try:
+        spec = InstrumentSpec(
+            symbol=str(raw.get("symbol") or symbol).upper(),
+            point_size=float(raw["point_size"]),
+            price_decimals=int(raw["price_decimals"]),
+            value_per_price_unit=float(raw["value_per_price_unit"]),
+            volume_step=(float(raw["volume_step"]) if raw.get("volume_step") is not None else None),
+            min_volume=(float(raw["min_volume"]) if raw.get("min_volume") is not None else None),
+            max_volume=(float(raw["max_volume"]) if raw.get("max_volume") is not None else None),
+        )
+        if spec.point_size <= 0 or spec.value_per_price_unit <= 0:
+            raise ValueError("non-positive broker instrument specification")
+        return spec, None
+    except (TypeError, ValueError):
+        return None, "invalid_broker_instrument_spec"
+
+
+def _attach_oracle_ledger(trade, frame5, settings, end, symbol):
+    """Attach an independent planned-fill/first-touch ledger to a trade.
+
+    The production-parity resolver remains the strategy result.  The oracle is
+    deliberately separate and reports ``unavailable`` until explicit broker
+    metadata and an account balance are supplied.  It never substitutes a
+    fabricated contract value or intrabar ordering.
+    """
+    spec, spec_reason = _oracle_spec(settings, symbol)
+    balance = settings.get("starting_balance")
+    risk_percent = settings.get("risk_per_trade_percent", 1.0)
+    target = trade.get("tp2")
+    cost_raw = settings.get("execution_costs")
+    status = {
+        "status": "unavailable",
+        "reason": (
+            spec_reason
+            or ("missing_starting_balance" if balance is None else None)
+            or ("missing_execution_costs" if not isinstance(cost_raw, dict) else None)
+        ),
+        "instrument_spec": None,
+        "planned": None,
+        "first_touch": None,
+    }
+    if spec is None or balance is None or target is None or not isinstance(cost_raw, dict):
+        trade["execution_oracle"] = status
+        return
+    try:
+        costs = CostModel(
+            spread_price=float(cost_raw.get("spread_price", 0.0)),
+            commission_per_unit=float(cost_raw.get("commission_per_unit", 0.0)),
+            slippage_price=float(cost_raw.get("slippage_price", 0.0)),
+        )
+        fill = prepare_fill(
+            side=trade["side"], balance=float(balance),
+            risk_percent=float(risk_percent), entry=float(trade["entry"]),
+            stop=float(trade["sl"]), target=float(target), spec=spec, costs=costs,
+        )
+        status.update({
+            "status": "planned",
+            "reason": None,
+            "instrument_spec": {
+                "symbol": spec.symbol, "point_size": spec.point_size,
+                "price_decimals": spec.price_decimals,
+                "value_per_price_unit": spec.value_per_price_unit,
+                "volume_step": spec.volume_step,
+                "min_volume": spec.min_volume,
+                "max_volume": spec.max_volume,
+            },
+            "planned": {
+                "quantity": fill.quantity, "risk_amount": fill.risk_amount,
+                "planned_reward": fill.planned_reward, "costs": fill.costs,
+                "planned_rr": fill.planned_reward / fill.risk_amount,
+            },
+        })
+        entry_time = pd.Timestamp(trade["entry_timestamp"])
+        for timestamp, candle in frame5.iterrows():
+            close_time = timestamp + pd.Timedelta(minutes=5)
+            if close_time <= entry_time or close_time > end:
+                continue
+            outcome = resolve_ohlc_candle(fill, {
+                "high": candle.High, "low": candle.Low,
+            })
+            if outcome["result"] != "OPEN":
+                status["first_touch"] = {
+                    "timestamp": close_time.isoformat(), **outcome,
+                }
+                break
+    except (TypeError, ValueError, KeyError) as exc:
+        status.update({"status": "unavailable", "reason": f"oracle_input_invalid:{type(exc).__name__}"})
+    trade["execution_oracle"] = status
 
 
 def _strategy_engine(strategy):
@@ -252,6 +361,7 @@ def run_replay(symbol, strategy, start, end=None, *, session_factory=None, frame
             continue
         active = trade
         strategy_resolve_trade(active, frame5, end)
+        _attach_oracle_ledger(active, frame5, settings, end, symbol)
         trades.append(active)
         trace.append(event_trace)
 
@@ -279,13 +389,26 @@ def run_replay(symbol, strategy, start, end=None, *, session_factory=None, frame
         "diagnostics": {
             "analysis_only": True, "isolated_in_memory_state": True,
             "data_source": "indicator_candles_read_only", "spread_slippage_included": False,
+            "execution_oracle": {
+                "integrated": True,
+                "configured_trade_count": sum(
+                    t.get("execution_oracle", {}).get("status") == "planned" for t in trades
+                ),
+                "unavailable_trade_count": sum(
+                    t.get("execution_oracle", {}).get("status") != "planned" for t in trades
+                ),
+                "requires_explicit_broker_spec_and_balance": True,
+            },
             "symbol_point_size": production_math.point_size_for_symbol(symbol),
+            "broker_metadata_observation": settings.get("broker_metadata_observation"),
+            "broker_account_currency": settings.get("broker_account_currency"),
             "future_candle_access": False,
             "settings_source": settings_source,
             "settings_used": dict(settings),
             "strategy_parameters": _strategy_parameters(strategy),
             "unsupported_or_approximated": [
-                "historical spread, slippage, and tick ordering are unavailable",
+                "historical spread, slippage, and tick ordering are unavailable unless explicit execution_costs and lower-timeframe data are supplied",
+                "net dollar P/L is unavailable when broker_instrument_spec or starting_balance is absent",
                 "runtime broker position state is represented by isolated simulated trades",
             ],
             "parity_rules": _parity_rules(strategy),
