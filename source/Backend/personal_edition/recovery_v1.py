@@ -395,6 +395,7 @@ def install(app, api_module, *, enabled: bool | None = None):
     """Install a personal recovery startup hook; disabled means no broker I/O."""
     enabled = (str(os.getenv("PERSONAL_RECOVERY_V1_ENABLED", "false")).lower()
                in {"1", "true", "yes", "on"}) if enabled is None else bool(enabled)
+    print("PERSONAL_RECOVERY_V1_REGISTERED =", {"enabled": enabled})
     if getattr(api_module, "_PERSONAL_RECOVERY_V1_INSTALLED", False):
         return getattr(api_module, "_personal_recovery_runtime", None)
 
@@ -402,6 +403,7 @@ def install(app, api_module, *, enabled: bool | None = None):
     if enabled:
         def startup():
             nonlocal runtime
+            print("PERSONAL_RECOVERY_V1_STARTUP_BEGIN =", {"enabled": True})
             try:
                 from db import SessionLocal, engine
                 from live_integrity.snapshots import selected
@@ -437,6 +439,11 @@ def install(app, api_module, *, enabled: bool | None = None):
                         **getattr(api_module, "LIVE_ACCOUNT_STATE", {}), **outcome.account,
                         "execution_ready": False, "personal_recovery": True,
                     }
+                print("PERSONAL_RECOVERY_V1_STARTUP_RESULT =", {
+                    "status": outcome.status,
+                    "reason": outcome.reason,
+                    "entry_authorized": outcome.entry_authorized,
+                })
             except Exception as exc:
                 api_module.ENGINE_RUNTIME_STATE["personal_recovery"] = {
                     "mode": "personal-recovery-v1", "status": "READ_ONLY_QUARANTINED",
@@ -444,6 +451,7 @@ def install(app, api_module, *, enabled: bool | None = None):
                     "entry_authorized": False,
                 }
                 api_module._personal_recovery_runtime = None
+                print("PERSONAL_RECOVERY_V1_STARTUP_FAILED =", {"error_type": type(exc).__name__})
         startup._personal_recovery_v1 = True
         app.router.on_startup.append(startup)
     api_module._PERSONAL_RECOVERY_V1_INSTALLED = True

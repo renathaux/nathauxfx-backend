@@ -17,7 +17,108 @@ router = APIRouter(tags=["personal-edition"])
 
 @router.get("/personal/health")
 def personal_health():
-    return {"ok": True, "personal_edition": True, "version": "38.2.0"}
+    return {"ok": True, "personal_edition": True, "version": "38.5.0"}
+
+
+def _personal_recovery_snapshot() -> dict:
+    runtime = _personal_recovery_runtime()
+    if runtime is None:
+        return {
+            "status": "NOT_STARTED",
+            "reason": "PERSONAL_RECOVERY_V1_NOT_STARTED",
+            "entry_authorized": False,
+            "account": None,
+        }
+    outcome = runtime.result()
+    return {
+        "status": outcome.status,
+        "reason": outcome.reason,
+        "entry_authorized": outcome.entry_authorized,
+        "account": outcome.account,
+    }
+
+
+@router.get("/health-check")
+def personal_health_check():
+    """Safe liveness/readiness view for the personal runtime.
+
+    It deliberately does not call the legacy account synchronizer. Broker
+    observations, when enabled, are performed by Personal Recovery V1 during
+    startup and exposed as a read-only snapshot here.
+    """
+    import api
+    recovery = _personal_recovery_snapshot()
+    database = {}
+    try:
+        database = api.database_runtime_status()
+    except Exception as exc:
+        database = {"connected": False, "error_type": type(exc).__name__}
+    account = recovery.get("account") or {}
+    return {
+        "ok": bool(database.get("connected")),
+        "backend_online": True,
+        "personal_edition": True,
+        "personal_recovery": recovery,
+        "ctrader_auth_status": "connected" if account else "read_only",
+        "active_account": account.get("account_id"),
+        "data_source_status": os.getenv("MARKET_DATA_SOURCE", "ctrader"),
+        "auto_trade_status": {"live": False, "paper": False},
+        "database": database,
+        "read_only": not bool(recovery.get("entry_authorized")),
+    }
+
+
+@router.get("/ctrader/status")
+@router.get("/ctrader-status")
+def personal_ctrader_status():
+    """Return the last bounded broker observation without legacy token lookup."""
+    import api
+    recovery = _personal_recovery_snapshot()
+    account = recovery.get("account") or {}
+    return {
+        "connected": bool(account),
+        "auth_ok": bool(account),
+        "account_found": bool(account),
+        "execution_ready": False,
+        "degraded": recovery.get("status") != "MANAGEMENT_READY",
+        "reason": recovery.get("reason") or "personal recovery observation",
+        "account_id": account.get("account_id"),
+        "active_account_id": account.get("account_id"),
+        "authorized_account_ids": [account.get("account_id")] if account.get("account_id") else [],
+        "selected_account_source": "personal_recovery_v1" if account else None,
+        "is_active_account_authorized": bool(account),
+        "live_positions_count": len(account.get("positions") or []),
+        "snapshot_source": "personal_recovery_v1",
+        "personal_recovery": recovery,
+        "auto_enabled": bool(getattr(api, "LIVE_AUTO_TRADE_ENABLED", {}).get("enabled", False)),
+        "read_only": True,
+    }
+
+
+@router.get("/live-prices")
+def personal_live_prices():
+    """Expose cached quotes only; never start a legacy token-bound stream."""
+    import api
+    try:
+        result = api.get_live_prices()
+    except Exception as exc:
+        result = {}
+        reason = type(exc).__name__
+    else:
+        reason = None
+    if not isinstance(result, dict):
+        result = {}
+    prices = result.get("live_prices")
+    if not isinstance(prices, dict):
+        prices = {}
+    return {
+        **result,
+        "live_prices": prices,
+        "live_price_health": result.get("live_price_health") or ("OK" if prices else "UNAVAILABLE"),
+        "read_only": True,
+        "stream_started": False,
+        "reason": result.get("live_price_last_error") or reason or (None if prices else "PERSONAL_RECOVERY_QUARANTINED"),
+    }
 
 
 def _personal_recovery_runtime():

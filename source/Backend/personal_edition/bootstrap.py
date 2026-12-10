@@ -38,7 +38,36 @@ _ALLOWED_EXACT = {
 _PERSONAL_REPLACED_PATHS = {
     "/",
     "/auth/login", "/auth/session", "/auth/logout", "/auth/me", "/auth/change-password",
+    # These legacy handlers invoke the commercial recovery context directly.
+    # The personal runtime owns read-only diagnostics for these paths so a
+    # missing legacy capability cannot turn the dashboard into a 500.
+    "/health-check", "/ctrader/status", "/ctrader-status", "/live-prices",
 }
+
+
+def _remove_legacy_recovery_middleware(app: FastAPI) -> None:
+    """Keep the personal composition independent of legacy ASGI recovery.
+
+    ``closed_market_bootstrap`` installs ``RecoveryContextMiddleware`` before
+    the personal startup hook is added.  Removing its startup callback alone
+    is insufficient: Starlette would still execute the middleware on every
+    request and attempt to resolve a commercial recovery token.  Personal
+    recovery performs its own bounded, read-only broker reconciliation and
+    all execution routes remain owner/recovery gated in ``personal_edition``.
+    """
+    kept = []
+    for middleware in getattr(app, "user_middleware", []):
+        cls = getattr(middleware, "cls", None)
+        name = getattr(cls, "__name__", "")
+        module = getattr(cls, "__module__", "")
+        if name == "RecoveryContextMiddleware" and module == "startup_recovery.asgi":
+            continue
+        kept.append(middleware)
+    app.user_middleware[:] = kept
+    # Starlette builds this lazily, but clear it defensively for test hosts or
+    # embedders that may have already materialized the stack.
+    if getattr(app, "middleware_stack", None) is not None:
+        app.middleware_stack = None
 
 
 def _keep_route(route) -> bool:
@@ -69,6 +98,7 @@ def create_app() -> FastAPI:
         handler for handler in app.router.on_startup
         if not getattr(handler, "_recovery_startup", False)
     ]
+    _remove_legacy_recovery_middleware(app)
     import closed_market_bootstrap as _closed_market_bootstrap
     from personal_edition.recovery_v1 import install as install_personal_recovery
     api_module = getattr(_closed_market_bootstrap, "api", None)
@@ -102,6 +132,10 @@ def create_app() -> FastAPI:
     app.description = "Private single-owner trading and research workspace."
     app.state.personal_edition = True
     app.state.personal_edition_version = "38.5.0"
+    app.state.personal_recovery_v1_registered = bool(
+        api_module is not None
+        and getattr(api_module, "_PERSONAL_RECOVERY_V1_INSTALLED", False)
+    )
     _app = app
     return app
 
