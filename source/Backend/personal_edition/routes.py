@@ -24,6 +24,7 @@ _PERSONAL_PANEL_EVAL_AT = 0.0
 _PERSONAL_PANEL_EVAL_ERROR = None
 _PERSONAL_PANEL_EVAL_TTL_SECONDS = 12.0
 _PERSONAL_PANEL_EVAL_THREAD = None
+_RESEARCH_MAX_HISTORY_DAYS = 1825
 
 
 def _personal_json_safe(value):
@@ -128,8 +129,21 @@ def personal_strategy_lab_replay(payload: dict, request: Request):
         if end is not None and end <= start:
             raise ValueError("end must be after start")
         history_source = "indicator_candle_store"
+        archive_root = os.getenv("RESEARCH_ARCHIVE_ROOT")
+        if archive_root:
+            from services.research_historical_archive import load_archive
+            archived15 = load_archive(archive_root, symbol, "15m", start, end)
+            archived5 = load_archive(archive_root, symbol, "5m", start, end)
+            if not archived15.empty and not archived5.empty:
+                result = run_replay(symbol, strategy, start, end, frames=(archived15, archived5))
+                history_source = "research_archive"
+            else:
+                result = None
+        else:
+            result = None
         try:
-            result = run_replay(symbol, strategy, start, end)
+            if result is None:
+                result = run_replay(symbol, strategy, start, end)
         except ValueError as exc:
             # Strategy Lab historically reads the immutable IndicatorCandle
             # table.  Personal Edition chart history can be supplied directly
@@ -137,7 +151,7 @@ def personal_strategy_lab_replay(payload: dict, request: Request):
             # source when the legacy store has no rows for the requested
             # window.  This remains read-only and fail-closed: no candles are
             # synthesized, bridged, or inferred.
-            if "historical EURUSD" not in str(exc):
+            if "historical" not in str(exc).lower() or "candles" not in str(exc).lower():
                 raise
             from ctrader_connector import fetch_ctrader_historical_candles
             frame15 = fetch_ctrader_historical_candles(
@@ -469,7 +483,7 @@ def personal_chart_candle_history(
     request: Request,
     symbol: str = Query(...),
     timeframe: str = Query(...),
-    days: int = Query(default=62, ge=1, le=62),
+    days: int = Query(default=62, ge=1, le=_RESEARCH_MAX_HISTORY_DAYS),
     end: datetime | None = Query(default=None),
 ):
     """Bounded closed-candle view for the currently selected owner account."""
@@ -485,7 +499,28 @@ def personal_chart_candle_history(
     end_utc = min(end_utc, now)
     start_utc = end_utc - timedelta(days=days)
     source = "ctrader"
+    frame = None
+    archive_root = os.getenv("RESEARCH_ARCHIVE_ROOT")
+    if archive_root:
+        try:
+            from services.research_historical_archive import load_archive
+            archived = load_archive(archive_root, normalized_symbol, normalized_timeframe, start_utc, end_utc)
+            required_last = end_utc - timedelta(minutes=minutes)
+            if (
+                archived is not None and not archived.empty
+                and archived.index.min() <= start_utc
+                and archived.index.max() >= required_last
+            ):
+                frame = archived
+                source = "research_archive"
+        except Exception as exc:
+            print("PERSONAL_RESEARCH_ARCHIVE_READ_ERROR =", {
+                "symbol": normalized_symbol, "timeframe": normalized_timeframe,
+                "error": f"{type(exc).__name__}: {exc}",
+            })
     try:
+        if frame is not None and not frame.empty:
+            raise StopIteration
         # Use the same selected-account cTrader reader as the account panel.
         # Personal Recovery still gates execution separately; chart reads do
         # not depend on a single recovery scope or commercial checkpoint.
@@ -493,6 +528,8 @@ def personal_chart_candle_history(
         frame = fetch_ctrader_historical_candles(
             normalized_symbol, normalized_timeframe, start_utc, end_utc
         )
+    except StopIteration:
+        pass
     except Exception as exc:
         print("PERSONAL_CHART_HISTORY_FALLBACK =", {
             "symbol": normalized_symbol,
@@ -561,6 +598,62 @@ def personal_chart_candle_history(
         "fallback": source != "ctrader",
         "candles": candles,
     }
+
+
+@router.get("/research/historical/coverage")
+def research_historical_coverage(request: Request, symbol: str = "EURUSD", timeframe: str = "5m"):
+    """Describe bounded research archive capability without fetching data."""
+    require_owner(request)
+    from services.research_historical_archive import coverage, normalize_symbol, normalize_timeframe
+    normalized_symbol = normalize_symbol(symbol)
+    normalized_timeframe = normalize_timeframe(timeframe)
+    archive_root = os.getenv("RESEARCH_ARCHIVE_ROOT")
+    result = coverage(archive_root, normalized_symbol, normalized_timeframe) if archive_root else {
+        "symbol": normalized_symbol, "timeframe": normalized_timeframe,
+        "archive_exists": False, "manifest_exists": False, "rows": 0,
+        "first": None, "last": None, "completed_chunks": 0,
+        "unresolved_gaps": [], "archive_sha256": None,
+    }
+    return {
+        "ok": True,
+        "read_only": True,
+        "provider": "ctrader",
+        "max_history_days": _RESEARCH_MAX_HISTORY_DAYS,
+        "max_download_chunk_days": 31,
+        "archive_storage_configured": bool(archive_root),
+        "archive_storage_durable": bool(archive_root and os.getenv("RESEARCH_ARCHIVE_DURABLE") == "true"),
+        **result,
+    }
+
+
+@router.post("/research/historical/chunk")
+def research_historical_chunk(payload: dict, request: Request):
+    """Download one idempotent broker-history chunk into the research archive.
+
+    This endpoint is intentionally bounded. A client or worker can enumerate
+    31-day chunks, retry a failed chunk, and stop/resume from the manifest.
+    It never places orders and never bridges an unresolved market-data gap.
+    """
+    require_owner(request, csrf=True)
+    from services.research_historical_archive import (
+        download_chunk, normalize_symbol, normalize_timeframe, _utc,
+    )
+    archive_root = os.getenv("RESEARCH_ARCHIVE_ROOT")
+    if not archive_root:
+        raise HTTPException(status_code=503, detail="RESEARCH_ARCHIVE_STORAGE_NOT_CONFIGURED")
+    try:
+        symbol = normalize_symbol(payload.get("symbol"))
+        timeframe = normalize_timeframe(payload.get("timeframe"))
+        start = _utc(payload.get("start"))
+        end = _utc(payload.get("end"))
+        if end <= start or end - start > timedelta(days=31):
+            raise ValueError("one research download chunk must be between 1 second and 31 days")
+        result = download_chunk(symbol, timeframe, start, end, archive_root=archive_root)
+        return {"ok": True, "read_only": True, "provider": "ctrader", **result}
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"RESEARCH_HISTORY_CHUNK_FAILED: {type(exc).__name__}") from exc
 
 
 @router.get("/chart/candles-window", include_in_schema=False)

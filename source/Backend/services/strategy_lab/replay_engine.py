@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import pandas as pd
 
 from services.strategy_settings_service import defaults, get_strategy_settings
+from . import production_math
 
 # Keep these baseline aliases for backwards-compatible tests and callers that
 # monkeypatch the Phase 1 replay seams.
@@ -22,7 +23,7 @@ from . import (
 from .data_source import load_candles
 from .metrics import summarize_r
 
-MAX_SPAN_DAYS = 120
+MAX_SPAN_DAYS = 1825
 PURE_5M_STRATEGIES = {
     "v3_m5_two_close",
     "v3a_m5_bos_body_50",
@@ -158,9 +159,10 @@ def _parity_rules(strategy):
 
 
 def run_replay(symbol, strategy, start, end=None, *, session_factory=None, frames=None, settings=None):
-    if symbol != "EURUSD" or strategy not in AVAILABLE_STRATEGIES:
+    symbol = str(symbol or "").upper().replace("/", "")
+    if symbol not in {"EURUSD", "XAUUSD"} or strategy not in AVAILABLE_STRATEGIES:
         raise ValueError(
-            "Strategy Lab currently supports EURUSD baseline and experiment variants"
+            "Strategy Lab supports the baseline strategy for EURUSD and XAUUSD"
         )
     strategy_candidates, strategy_evaluate_event, strategy_resolve_trade = _strategy_engine(strategy)
     start, end = _utc(start), _utc(end or datetime.now(timezone.utc))
@@ -173,6 +175,10 @@ def run_replay(symbol, strategy, start, end=None, *, session_factory=None, frame
     else:
         settings = {**defaults(), **settings}
         settings_source = "explicit_replay_settings"
+    # Strategy calculations use the same symbol-specific point conversion as
+    # live risk math.  Keeping the symbol in the immutable replay settings also
+    # makes ledgers and independent oracles auditable.
+    settings = {**settings, "symbol": symbol}
 
     pure_5m = strategy in PURE_5M_STRATEGIES
     if frames is None:
@@ -211,7 +217,7 @@ def run_replay(symbol, strategy, start, end=None, *, session_factory=None, frame
         event_trace = {
             "event_time": timestamp.isoformat(), "event_type": event["event_type"],
             "direction": event["direction"],
-            "structural_leg_points": None if leg is None else leg / 0.00001,
+            "structural_leg_points": None if leg is None else leg / production_math.point_size_for_symbol(symbol),
             "structure_qualified": bool(structure_ok),
             "structure_qualification": qualification,
             "buffered_m15": None, "ema_allowed": None,
@@ -273,6 +279,7 @@ def run_replay(symbol, strategy, start, end=None, *, session_factory=None, frame
         "diagnostics": {
             "analysis_only": True, "isolated_in_memory_state": True,
             "data_source": "indicator_candles_read_only", "spread_slippage_included": False,
+            "symbol_point_size": production_math.point_size_for_symbol(symbol),
             "future_candle_access": False,
             "settings_source": settings_source,
             "settings_used": dict(settings),

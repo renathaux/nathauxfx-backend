@@ -15,7 +15,7 @@
     </header>
     <section class="lab-controls" aria-label="Replay controls">
       <label>Strategy<select id="strategy"><option value="baseline_v1">Baseline v1</option></select></label>
-      <label>Symbol<select id="symbol"><option value="EURUSD">EURUSD</option></select></label>
+      <label>Symbol<select id="symbol"><option value="EURUSD">EURUSD</option><option value="XAUUSD">XAUUSD</option></select></label>
       <label>Start<input id="start" type="date"></label>
       <label>End<input id="end" type="date"></label>
       <button id="run-replay" type="button">Run Replay</button>
@@ -30,6 +30,6 @@
     </section>
   </main>
   <script src="/apiClient.js"></script>
-  <script src="/strategy-lab.js"></script>
+  <script src="/strategy-lab.js?v=2"></script>
 </body>
 </html>

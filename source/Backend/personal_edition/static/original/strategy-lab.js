@@ -8,7 +8,7 @@
   const rows = document.querySelector("#trades");
   const startInput = document.querySelector("#start");
   const endInput = document.querySelector("#end");
-  const MAX_REPLAY_DAYS = 120;
+  const MAX_REPLAY_DAYS = 1825;
   let historyBounds = null;
   const metrics = [
     ["Trades", "total_simulated_trades"], ["Full wins", "full_tp2_wins"],
@@ -33,12 +33,32 @@
   };
 
   async function discoverHistoryBounds() {
-    // Strategy Lab must use the same admitted, closed cTrader candles as the
-    // dashboard.  The old fixed 2026-08-22 default predates the available
-    // personal-runtime window and produced a truthful but empty replay.
+    const symbol = document.querySelector("#symbol").value;
+    // Prefer the resumable archive when one is configured.  Otherwise use the
+    // admitted closed-candle broker window and state that limitation instead of
+    // presenting an apparently complete historical replay.
     const responses = await Promise.all(["15m", "5m"].map(async timeframe => {
+      let coverage = null;
+      try {
+        const coverageResponse = await fetch(
+          `${backend}/research/historical/coverage?symbol=${symbol}&timeframe=${timeframe}`,
+          { credentials: "include", cache: "no-store" }
+        );
+        if (coverageResponse.ok) coverage = await coverageResponse.json();
+      } catch (_) {
+        // Fall through to the broker window; the status line remains truthful.
+      }
+      if (coverage?.archive_exists && coverage.first && coverage.last && coverage.rows) {
+        return {
+          timeframe,
+          first: new Date(coverage.first).getTime(),
+          last: new Date(coverage.last).getTime(),
+          count: coverage.rows,
+          source: "research_archive",
+        };
+      }
       const response = await fetch(
-        `${backend}/chart/candles-history?symbol=EURUSD&timeframe=${timeframe}&days=62`,
+        `${backend}/chart/candles-history?symbol=${symbol}&timeframe=${timeframe}&days=62`,
         { credentials: "include", cache: "no-store" }
       );
       if (!response.ok) throw new Error(`history ${timeframe} HTTP ${response.status}`);
@@ -46,8 +66,14 @@
       const candles = Array.isArray(payload?.candles) ? payload.candles : [];
       const times = candles.map(candle => new Date(candle.timestamp || candle.time).getTime())
         .filter(value => Number.isFinite(value));
-      if (!times.length) throw new Error(`no admitted ${timeframe} EURUSD candles`);
-      return { timeframe, first: Math.min(...times), last: Math.max(...times), count: times.length };
+      if (!times.length) throw new Error(`no admitted ${timeframe} ${symbol} candles`);
+      return {
+        timeframe,
+        first: Math.min(...times),
+        last: Math.max(...times),
+        count: times.length,
+        source: payload?.source || "ctrader",
+      };
     }));
     const first = Math.max(...responses.map(item => item.first));
     const last = Math.min(...responses.map(item => item.last));
@@ -61,7 +87,8 @@
     endInput.max = lastDate;
     startInput.value = firstDate;
     endInput.value = lastDate;
-    status.textContent = `Available EURUSD replay window: ${firstDate}–${lastDate} (${responses[0].count} M15 / ${responses[1].count} M5 candles).`;
+    const archive = responses.every(item => item.source === "research_archive");
+    status.textContent = `Available ${symbol} replay window: ${firstDate}–${lastDate} (${responses[0].count} M15 / ${responses[1].count} M5 candles; ${archive ? "research archive" : "bounded cTrader history"}).`;
   }
 
   function validateReplayRange() {
@@ -72,7 +99,7 @@
       throw new Error("choose a valid replay date range");
     }
     if (start.getTime() < historyBounds.first || end.getTime() > historyBounds.last + 24 * 3600 * 1000) {
-      throw new Error(`range must be inside admitted cTrader history (${toDateInput(historyBounds.first)}–${toDateInput(historyBounds.last)})`);
+      throw new Error(`range must be inside admitted ${document.querySelector("#symbol").value} history (${toDateInput(historyBounds.first)}–${toDateInput(historyBounds.last)})`);
     }
     if ((end - start) / 86400000 > MAX_REPLAY_DAYS) {
       throw new Error(`replay range cannot exceed ${MAX_REPLAY_DAYS} days`);
@@ -121,5 +148,11 @@
   discoverHistoryBounds().catch(error => {
     historyBounds = null;
     status.textContent = `Replay history unavailable: ${error.message}`;
+  });
+  document.querySelector("#symbol").addEventListener("change", () => {
+    historyBounds = null;
+    startInput.value = "";
+    endInput.value = "";
+    discoverHistoryBounds().catch(error => { status.textContent = `Replay history unavailable: ${error.message}`; });
   });
 })();

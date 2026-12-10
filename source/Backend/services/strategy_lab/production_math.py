@@ -5,8 +5,13 @@ import math
 import pandas as pd
 
 POINT_SIZE = 0.00001
+SYMBOL_POINT_SIZE = {"EURUSD": 0.00001, "XAUUSD": 0.01}
 MIN_SWING_POINTS = 100
 PROTECTED_SL_TP2_FRACTION = 0.50
+
+
+def point_size_for_symbol(symbol):
+    return SYMBOL_POINT_SIZE.get(str(symbol or "EURUSD").upper().replace("/", ""), POINT_SIZE)
 
 
 def atr14(data):
@@ -18,13 +23,13 @@ def atr14(data):
     return float(value) if pd.notna(value) and value > 0 else None
 
 
-def bos_buffer(data, configured_floor_points):
+def bos_buffer(data, configured_floor_points, *, point_size=POINT_SIZE):
     try:
         floor = float(configured_floor_points)
         if not math.isfinite(floor) or floor < 0: raise ValueError
     except (TypeError, ValueError):
         floor = 10.0
-    return max(floor*POINT_SIZE, .10*(atr14(data) or 0.0))
+    return max(floor*point_size, .10*(atr14(data) or 0.0))
 
 
 def trend_filter(data):
@@ -54,7 +59,7 @@ def event_leg(event):
     except (KeyError,TypeError,ValueError): return None
 
 
-def internal_two_bos(analysis,current):
+def internal_two_bos(analysis,current, *, point_size=POINT_SIZE):
     direction=str(current.get("direction","")).upper(); kind=str(current.get("event_type","")).upper(); current_leg=event_leg(current)
     details={"qualified":False,"pattern":None,"reason":None}
     if kind!="BOS" or direction not in {"BULLISH","BEARISH"}: details["reason"]="current_event_is_not_internal_bos"; return details
@@ -62,7 +67,7 @@ def internal_two_bos(analysis,current):
     if not prior: details["reason"]="no_previous_structure_event"; return details
     previous=prior[-1]; previous_leg=event_leg(previous)
     if str(previous.get("event_type","")).upper()!="BOS" or str(previous.get("direction","")).upper()!=direction: details["reason"]="previous_event_is_not_same_direction_bos"; return details
-    if previous_leg is None or previous_leg>=MIN_SWING_POINTS*POINT_SIZE or current_leg is None or current_leg>=MIN_SWING_POINTS*POINT_SIZE: details["reason"]="bos_is_not_small_internal_structure"; return details
+    if previous_leg is None or previous_leg>=MIN_SWING_POINTS*point_size or current_leg is None or current_leg>=MIN_SWING_POINTS*point_size: details["reason"]="bos_is_not_small_internal_structure"; return details
     try:
         pl,cl=float(previous["broken_level"]),float(current["broken_level"]); pi,ci=previous["event_invalidation_swing"],current["event_invalidation_swing"]; pp,cp=float(pi["price"]),float(ci["price"])
     except (KeyError,TypeError,ValueError): details["reason"]="internal_structure_prices_missing"; return details
@@ -75,7 +80,7 @@ def utc(value):
     stamp=pd.Timestamp(value); return stamp.tz_localize("UTC") if stamp.tzinfo is None else stamp.tz_convert("UTC")
 
 
-def detect_valid_swings(data,left=2,right=2):
+def detect_valid_swings(data,left=2,right=2, *, point_size=POINT_SIZE):
     if data is None or len(data)<left+right+3: return []
     highs,lows,index,raw=data.High.astype(float).tolist(),data.Low.astype(float).tolist(),list(data.index),[]
     for pos in range(left,len(data)-right):
@@ -85,7 +90,7 @@ def detect_valid_swings(data,left=2,right=2):
     raw.sort(key=lambda x:x["index"]); accepted=[]
     for swing in raw:
         opposite=next((x for x in reversed(accepted) if x["type"]!=swing["type"]),None); size=abs(swing["price"]-opposite["price"]) if opposite else abs(float(data.iloc[swing["index"]].High-data.iloc[swing["index"]].Low))
-        swing["valid"]=size>=MIN_SWING_POINTS*POINT_SIZE
+        swing["valid"]=size>=MIN_SWING_POINTS*point_size
         if swing["valid"]: accepted.append(swing)
     return [x for x in raw if x["valid"]]
 
@@ -103,18 +108,19 @@ def select_tp2(swings, side, entry, risk, minimum, maximum):
     return {"tp2":entry+risk*rr if side=="BUY" else entry-risk*rr,"rr":rr,"swing":None,"source":f"fallback_{rr:g}r"}
 
 
-def build_risk_levels(data,side,entry,setup_time,settings,invalidation,tp1_ratio):
+def build_risk_levels(data,side,entry,setup_time,settings,invalidation,tp1_ratio, *, point_size=POINT_SIZE, price_decimals=None):
     required="LOW" if side=="BUY" else "HIGH"
     if not isinstance(invalidation,dict) or invalidation.get("price") is None or str(invalidation.get("type","")).upper()!=required: return {"ok":False,"reason":"WAIT_NO_STRUCTURAL_SL_SWING"}
     setup=utc(setup_time)
     for key in ("swing_time","confirmation_time"):
         if invalidation.get(key) and utc(invalidation[key])>setup: return {"ok":False,"reason":"WAIT_SL_SWING_AFTER_SETUP"}
-    swing_price=float(invalidation["price"]); stop=swing_price-50*POINT_SIZE if side=="BUY" else swing_price+50*POINT_SIZE; distance=abs(float(entry)-stop)
+    swing_price=float(invalidation["price"]); stop=swing_price-50*point_size if side=="BUY" else swing_price+50*point_size; distance=abs(float(entry)-stop)
     if not (stop<entry if side=="BUY" else stop>entry): return {"ok":False,"reason":"WAIT_15M_SWING_WRONG_SIDE"}
-    if distance<float(settings.get("minimum_sl_distance_points",100))*POINT_SIZE: return {"ok":False,"reason":"WAIT_SL_TOO_SMALL"}
-    source=data.loc[pd.DatetimeIndex(data.index)<=setup]; swings=detect_valid_swings(source); inverse="HIGH" if side=="BUY" else "LOW"
+    if distance<float(settings.get("minimum_sl_distance_points",100))*point_size: return {"ok":False,"reason":"WAIT_SL_TOO_SMALL"}
+    source=data.loc[pd.DatetimeIndex(data.index)<=setup]; swings=detect_valid_swings(source, point_size=point_size); inverse="HIGH" if side=="BUY" else "LOW"
     minimum,maximum=float(settings["minimum_rr"]),float(settings["maximum_rr"])
     selected=select_tp2(swings,side,entry,distance,minimum,maximum)
     tp2,rr,swing,source_name=selected["tp2"],selected["rr"],selected["swing"],selected["source"]
     tp1=entry+(tp2-entry)*tp1_ratio; protected=entry+(tp2-entry)*PROTECTED_SL_TP2_FRACTION
-    return {"ok":True,"entry":round(entry,5),"stop_loss":round(stop,5),"tp1":round(tp1,5),"tp2":round(tp2,5),"protected_sl_price":round(protected,5),"risk_reward_ratio":round(rr,4),"tp_structure_source":source_name,"tp_structure_used":round(swing["price"],5) if swing else None,"sl_structure_source":"event_owned_15m_smc_swing"}
+    decimals = int(price_decimals) if price_decimals is not None else (2 if point_size >= 0.01 else 5)
+    return {"ok":True,"entry":round(entry,decimals),"stop_loss":round(stop,decimals),"tp1":round(tp1,decimals),"tp2":round(tp2,decimals),"protected_sl_price":round(protected,decimals),"risk_reward_ratio":round(rr,4),"tp_structure_source":source_name,"tp_structure_used":round(swing["price"],decimals) if swing else None,"sl_structure_source":"event_owned_15m_smc_swing"}
