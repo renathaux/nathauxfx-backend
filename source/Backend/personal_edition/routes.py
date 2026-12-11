@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import json
 import threading
 import time
 import numbers
@@ -10,10 +11,12 @@ from typing import Literal
 
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Request, Query
-from fastapi.responses import Response
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 
 from personal_edition.auth import require_owner
+from personal_edition.auth_store import request_session_token
+from personal_edition import oauth_state
 from personal_edition.strategy import PERSONAL_STRATEGY_ID, descriptor, strategy_definition
 from services import active_strategy_config_service as active
 
@@ -28,6 +31,44 @@ _PERSONAL_PANEL_EVAL_ERROR = None
 _PERSONAL_PANEL_EVAL_TTL_SECONDS = 12.0
 _PERSONAL_PANEL_EVAL_THREAD = None
 _RESEARCH_MAX_HISTORY_DAYS = 1825
+
+
+def _same_origin(request: Request) -> str:
+    """Return the browser origin that initiated this staging request.
+
+    OAuth must not use a configured localhost or unrelated frontend origin when
+    the owner is visiting the Render service directly.  Forwarded headers are
+    trusted only for the origin supplied by Render's proxy; local development
+    remains available over HTTP.
+    """
+    forwarded_proto = str(request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    forwarded_host = str(request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+    host = forwarded_host or str(request.headers.get("host") or request.url.netloc or "").strip()
+    if not host:
+        raise HTTPException(status_code=400, detail="OAUTH_ORIGIN_UNAVAILABLE")
+    scheme = forwarded_proto or str(request.url.scheme or "https").lower()
+    if host.split(":", 1)[0].lower() not in {"localhost", "127.0.0.1", "::1"}:
+        scheme = "https"
+    if scheme not in {"http", "https"}:
+        raise HTTPException(status_code=400, detail="OAUTH_ORIGIN_INVALID")
+    return f"{scheme}://{host}".rstrip("/")
+
+
+def _oauth_callback_uri(request: Request) -> str:
+    return f"{_same_origin(request)}/ctrader/callback"
+
+
+def _oauth_error_response(request: Request, reason: str):
+    origin = _same_origin(request)
+    redirect_url = f"{origin}/app?brokerAccounts=1&ctrader=error"
+    safe_reason = str(reason or "OAuth validation failed")[:240]
+    return HTMLResponse(
+        f"""<!doctype html><html><body><script>
+        localStorage.setItem("flowsignalCtraderOAuth", {json.dumps(json.dumps({"ok": False, "reason": safe_reason}))});
+        window.location.replace({json.dumps(redirect_url)});
+        </script>cTrader authorization was rejected. Returning to NathauxFX...</body></html>""",
+        status_code=400,
+    )
 
 
 def _require_staging_certification(request: Request, *, csrf: bool = False):
@@ -1011,14 +1052,36 @@ def _owner_account_refresh(request: Request, *, refresh: bool):
 def personal_ctrader_connect(request: Request):
     require_owner(request)
     import api
-    return api.build_ctrader_authorization_url()
+    session_token, _source = request_session_token(request)
+    callback_uri = _oauth_callback_uri(request)
+    try:
+        state = oauth_state.issue(session_token, callback_uri)
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail="AUTHENTICATION_REQUIRED") from exc
+    # Bind both the redirect URI and OAuth state to this same-origin owner
+    # session.  The cTrader portal must contain callback_uri exactly.
+    return api.build_ctrader_authorization_url(
+        redirect_uri=callback_uri,
+        state=state,
+    )
 
 
 @router.get("/ctrader/callback")
 def personal_ctrader_callback(request: Request):
     require_owner(request)
     import api
-    return api.ctrader_oauth_callback(request)
+    session_token, _source = request_session_token(request)
+    callback_uri = _oauth_callback_uri(request)
+    state = str(request.query_params.get("state") or "").strip()
+    if not oauth_state.consume(state, session_token, callback_uri):
+        # Fail closed before exchanging an authorization code.  The code is
+        # never logged, returned by diagnostics, or sent to another origin.
+        return _oauth_error_response(request, "OAUTH_STATE_INVALID_OR_EXPIRED")
+    return api.ctrader_oauth_callback(
+        request,
+        redirect_uri=callback_uri,
+        frontend_origin=_same_origin(request),
+    )
 
 
 @router.get("/ctrader/accounts")

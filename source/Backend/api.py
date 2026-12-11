@@ -10263,10 +10263,10 @@ def ctrader_oauth_debug():
 @app.get("/ctrader/callback-debug")
 def ctrader_callback_debug(request: Request):
     redirect_debug = get_ctrader_redirect_uri_debug()
-    query = dict(request.query_params)
     error = request.query_params.get("error")
     error_description = request.query_params.get("error_description")
     code_present = bool(request.query_params.get("code"))
+    state_present = bool(request.query_params.get("state"))
     frontend_url = get_frontend_origin(request)
     reason = None
 
@@ -10279,8 +10279,11 @@ def ctrader_callback_debug(request: Request):
         "ok": reason is None,
         "would_redirect_with_ctrader_error": reason is not None,
         "reason": reason,
-        "query": query,
+        # Never return authorization codes or state values to a diagnostic
+        # endpoint.  The presence/keys are sufficient for troubleshooting.
+        "query_keys": sorted(str(key) for key in request.query_params.keys()),
         "code_present": code_present,
+        "state_present": state_present,
         "frontend_url": frontend_url,
         "success_redirect_url": f"{frontend_url}/?brokerAccounts=1&ctrader=connected",
         "error_redirect_url": f"{frontend_url}/?brokerAccounts=1&ctrader=error",
@@ -10317,8 +10320,8 @@ def get_frontend_origin(request: Request | None = None):
     return ""
 
 
-def get_frontend_redirect_url(status, request: Request | None = None):
-    frontend_url = get_frontend_origin(request)
+def get_frontend_redirect_url(status, request: Request | None = None, frontend_origin=None):
+    frontend_url = str(frontend_origin or get_frontend_origin(request) or "").rstrip("/")
     redirect_url = f"{frontend_url}/app?brokerAccounts=1&ctrader={status}"
 
     print("CTRADER_CALLBACK_FRONTEND_REDIRECT =", {
@@ -10398,7 +10401,7 @@ def reconcile_ctrader_oauth_accounts(accounts_result, preferred_active_account_i
 
 
 @app.get("/ctrader/callback")
-def ctrader_oauth_callback(request: Request):
+def ctrader_oauth_callback(request: Request, *, redirect_uri=None, frontend_origin=None):
     code = request.query_params.get("code")
     error = request.query_params.get("error")
     error_description = request.query_params.get("error_description")
@@ -10406,10 +10409,12 @@ def ctrader_oauth_callback(request: Request):
 
     if error:
         reason = error_description or error
-        redirect_url = get_frontend_redirect_url("error", request)
+        redirect_url = get_frontend_redirect_url("error", request, frontend_origin)
         print("CTRADER_CALLBACK_ERROR_DEBUG =", {
             "reason": reason,
-            "query": dict(request.query_params),
+            "query_keys": sorted(str(key) for key in request.query_params.keys()),
+            "code_present": bool(code),
+            "state_present": bool(request.query_params.get("state")),
             "redirect_uri": get_ctrader_redirect_uri_debug(),
             "redirect_url": redirect_url,
         })
@@ -10428,10 +10433,12 @@ def ctrader_oauth_callback(request: Request):
 
     if not code:
         reason = "Missing cTrader authorization code"
-        redirect_url = get_frontend_redirect_url("error", request)
+        redirect_url = get_frontend_redirect_url("error", request, frontend_origin)
         print("CTRADER_CALLBACK_ERROR_DEBUG =", {
             "reason": reason,
-            "query": dict(request.query_params),
+            "query_keys": sorted(str(key) for key in request.query_params.keys()),
+            "code_present": bool(code),
+            "state_present": bool(request.query_params.get("state")),
             "redirect_uri": get_ctrader_redirect_uri_debug(),
             "redirect_url": redirect_url,
         })
@@ -10448,7 +10455,7 @@ def ctrader_oauth_callback(request: Request):
             """
         )
 
-    token_result = exchange_ctrader_authorization_code(code)
+    token_result = exchange_ctrader_authorization_code(code, redirect_uri=redirect_uri)
 
     if token_result.get("ok"):
         try:
@@ -10497,7 +10504,7 @@ def ctrader_oauth_callback(request: Request):
         })
 
     status = "connected" if oauth_result.get("ok") else "error"
-    redirect_url = get_frontend_redirect_url(status, request)
+    redirect_url = get_frontend_redirect_url(status, request, frontend_origin)
 
     return HTMLResponse(
         f"""

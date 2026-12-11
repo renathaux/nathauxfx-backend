@@ -127,3 +127,70 @@ def test_certification_csrf_accepts_shared_client_header_and_rejects_missing_or_
     )
     assert valid.status_code == 200
     assert valid.json()["report_id"] == "csrf-test"
+
+    # The original dashboard owner tab authenticates with the HttpOnly cookie
+    # plus its bearer-backed owner session.  It must work without requiring a
+    # customer FlowSignalUser token in the browser.
+    secure_client = TestClient(app, base_url="https://testserver")
+    secure_login = secure_client.post("/auth/login", json={
+        "email": "owner@example.com", "password": "correct-password"
+    })
+    assert secure_login.status_code == 200
+    cookie_only = secure_client.post(
+        "/personal/certification/run", json={},
+        headers={"X-FlowSignal-CSRF": secure_login.json()["csrf_token"]},
+    )
+    assert cookie_only.status_code == 200
+
+
+def test_ctrader_oauth_state_is_owner_bound_and_single_use(monkeypatch):
+    from fastapi.testclient import TestClient
+    from personal_edition import oauth_state
+    from tests.personal_edition.test_v38_2_readiness import _app
+
+    app = _app(monkeypatch)
+    client = TestClient(app, base_url="https://staging.example.test")
+    login = client.post("/auth/login", json={
+        "email": "owner@example.com", "password": "correct-password"
+    })
+    assert login.status_code == 200
+
+    import api
+    captured = {}
+
+    def authorization_url(*, redirect_uri=None, state=None):
+        captured.update(redirect_uri=redirect_uri, state=state)
+        return {"ok": True, "authorization_url": f"https://connect.example.test/?redirect_uri={redirect_uri}&state={state}"}
+
+    monkeypatch.setattr(api, "build_ctrader_authorization_url", authorization_url)
+    connect = client.get("/ctrader/connect", headers={"x-forwarded-proto": "https"})
+    assert connect.status_code == 200
+    assert captured["redirect_uri"] == "https://staging.example.test/ctrader/callback"
+    assert captured["state"]
+
+    callback_result = {}
+
+    def callback(request, *, redirect_uri=None, frontend_origin=None):
+        callback_result.update(redirect_uri=redirect_uri, frontend_origin=frontend_origin, code=request.query_params.get("code"))
+        return {"ok": True}
+
+    monkeypatch.setattr(api, "ctrader_oauth_callback", callback)
+    first = client.get(
+        f"/ctrader/callback?code=redacted-test-code&state={captured['state']}",
+        headers={"x-forwarded-proto": "https"},
+    )
+    assert first.status_code == 200
+    assert callback_result == {
+        "redirect_uri": "https://staging.example.test/ctrader/callback",
+        "frontend_origin": "https://staging.example.test",
+        "code": "redacted-test-code",
+    }
+
+    # Replaying the same callback must fail before token exchange.
+    replay = client.get(
+        f"/ctrader/callback?code=redacted-test-code&state={captured['state']}",
+        headers={"x-forwarded-proto": "https"},
+    )
+    assert replay.status_code == 400
+    assert "OAUTH_STATE_INVALID_OR_EXPIRED" in replay.text
+    oauth_state.clear()

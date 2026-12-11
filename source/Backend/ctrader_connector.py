@@ -851,10 +851,10 @@ def get_ctrader_redirect_uri_debug():
         "source": source,
     }
 
-def build_ctrader_authorization_url():
+def build_ctrader_authorization_url(*, redirect_uri=None, state=None):
     client_id = os.getenv("CTRADER_CLIENT_ID")
     redirect_debug = get_ctrader_redirect_uri_debug()
-    redirect_uri = redirect_debug["final_value"]
+    effective_redirect_uri = str(redirect_uri or redirect_debug["final_value"] or "").strip()
 
     if not client_id:
         return {
@@ -862,7 +862,7 @@ def build_ctrader_authorization_url():
             "reason": "Missing CTRADER_CLIENT_ID",
         }
 
-    if not redirect_uri:
+    if not effective_redirect_uri:
         return {
             "ok": False,
             "reason": (
@@ -874,27 +874,38 @@ def build_ctrader_authorization_url():
 
     params = {
         "client_id": client_id,
-        "redirect_uri": redirect_uri,
+        "redirect_uri": effective_redirect_uri,
         "scope": "trading",
     }
+    if state:
+        params["state"] = str(state)
     authorization_url = f"{os.getenv('CTRADER_AUTH_URL', CTRADER_AUTH_URL)}?{urlencode(params)}"
 
-    print("CTRADER_REDIRECT_URI_USED =", redirect_debug)
+    print("CTRADER_REDIRECT_URI_USED =", {
+        **redirect_debug,
+        "effective_value": effective_redirect_uri,
+        "effective_source": "request" if redirect_uri else redirect_debug.get("source"),
+    })
     print("CTRADER_OAUTH_REDIRECT_DEBUG =", {
         "client_id": client_id,
-        "redirect_uri": redirect_uri,
-        "auth_url": authorization_url,
+        "redirect_uri": effective_redirect_uri,
+        "state_present": bool(state),
     })
 
     return {
         "ok": True,
         "authorization_url": authorization_url,
-        "redirect_uri": redirect_uri,
-        "redirect_uri_debug": redirect_debug,
+        "redirect_uri": effective_redirect_uri,
+        "redirect_uri_debug": {
+            **redirect_debug,
+            "effective_value": effective_redirect_uri,
+            "effective_source": "request" if redirect_uri else redirect_debug.get("source"),
+            "state_present": bool(state),
+        },
     }
 
-def exchange_ctrader_authorization_code(code):
-    redirect_uri = get_ctrader_redirect_uri()
+def exchange_ctrader_authorization_code(code, *, redirect_uri=None):
+    redirect_uri = str(redirect_uri or get_ctrader_redirect_uri() or "").strip()
     client_id = os.getenv("CTRADER_CLIENT_ID")
     client_secret = os.getenv("CTRADER_CLIENT_SECRET")
 

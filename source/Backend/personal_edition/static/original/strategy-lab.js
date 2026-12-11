@@ -26,10 +26,19 @@
   };
   const authenticatedHeaders = () => {
     const auth = window.FlowSignalAuth;
-    const rawToken = String(auth?.sessionToken || sessionStorage.getItem("flowsignal_user_session_token") || "").trim();
+    const rawToken = String(
+      auth?.sessionToken
+      || sessionStorage.getItem("flowsignal_user_session_token")
+      || ""
+    ).trim();
     const token = rawToken === "__flowsignal_cookie_session__" ? "" : rawToken;
+    const ownerToken = String(localStorage.getItem("flowsignal_session_token") || "").trim();
     const csrf = String(auth?.csrf || sessionStorage.getItem("flowsignal_csrf_token") || "").trim();
-    const headers = token ? { Authorization: `FlowSignalUser ${token}` } : {};
+    const headers = token
+      ? { Authorization: `FlowSignalUser ${token}` }
+      : ownerToken
+        ? { Authorization: `Bearer ${ownerToken}` }
+        : {};
     // The Personal Edition auth layer also accepts its session cookie.  A
     // state-changing certification request still requires the CSRF token.
     if (csrf) headers["X-FlowSignal-CSRF"] = csrf;

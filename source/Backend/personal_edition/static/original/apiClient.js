@@ -32,6 +32,7 @@
     "/ctrader/accounts/active",
     "/ctrader/accounts/forget",
     "/ctrader/accounts/clear",
+    "/personal/certification/run",
   ]);
 
   function canonicalBackendInput(input) {

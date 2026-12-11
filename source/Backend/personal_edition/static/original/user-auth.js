@@ -253,9 +253,30 @@
   }
   async function session(){
     if(legacyOwner()){
-      sessionUser=null;
-      csrfToken='';
-      sessionStorage.removeItem(CSRF_KEY);
+      // Owner tabs use the legacy admin bearer token, while the Personal
+      // Edition mutation guard still requires the CSRF value stored with that
+      // session.  Previously this branch returned early and erased the CSRF
+      // token, so every certification POST was rejected with CSRF_REQUIRED.
+      const ownerToken=adminToken();
+      if(!ownerToken){showApp();return null;}
+      try{
+        const response=await nativeFetch(`${AUTH_BACKEND}/auth/session`,{
+          cache:'no-store',
+          headers:{Authorization:`Bearer ${ownerToken}`}
+        });
+        const data=await response.json().catch(()=>null);
+        if(response.ok&&data?.authenticated&&data?.user){
+          sessionUser=data.user;
+          csrfToken=String(data.csrf_token||'');
+          if(csrfToken)sessionStorage.setItem(CSRF_KEY,csrfToken);
+          sessionStorage.setItem(TAB_ROLE_KEY,'admin');
+          document.body.dataset.userRole=data.user.role||'owner';
+          return data.user;
+        }
+      }catch(_error){
+        // Keep the authenticated shell visible during a transient staging
+        // outage; the next owner-authenticated request will surface the error.
+      }
       sessionStorage.removeItem(PUBLIC_HOME_KEY);
       sessionStorage.removeItem(TAB_SIGNED_OUT_KEY);
       showApp();
