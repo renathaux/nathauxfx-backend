@@ -214,7 +214,9 @@ def create_app() -> FastAPI:
         api_module is not None
         and getattr(api_module, "_PERSONAL_RECOVERY_V1_INSTALLED", False)
     )
-    app.add_event_handler("startup", _resume_research_jobs)
+    # FastAPI's lifespan compatibility layer in the pinned runtime exposes
+    # startup handlers through the router rather than ``add_event_handler``.
+    app.router.on_startup.append(_resume_research_jobs)
     _app = app
     return app
 
