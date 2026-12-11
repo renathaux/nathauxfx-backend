@@ -17,7 +17,11 @@ def _identity(event, symbol="EURUSD"):
 def _confirmation(event,frame5,buffer,end,not_before=None):
     side="BUY" if event["direction"]=="BULLISH" else "SELL"; anchor=pd.Timestamp(event["timestamp"])
     anchor=(anchor.tz_localize("UTC") if anchor.tzinfo is None else anchor.tz_convert("UTC"))+pd.Timedelta(minutes=15); floor=pd.Timestamp(not_before) if not_before is not None else None
-    for timestamp,candle in frame5.iterrows():
+    # Restrict the scan to the remembered event window.  The prior full-frame
+    # walk made a multi-year replay O(events*candles) even though confirmation
+    # is causal and expires after one hour.
+    window = frame5.loc[(frame5.index + pd.Timedelta(minutes=5) > anchor) & (frame5.index + pd.Timedelta(minutes=5) <= anchor + MAX_EVENT_AGE) & (frame5.index + pd.Timedelta(minutes=5) <= end)]
+    for timestamp,candle in window.iterrows():
         close_time=timestamp+pd.Timedelta(minutes=5)
         if close_time<=anchor or close_time>anchor+MAX_EVENT_AGE or close_time>end or (floor is not None and close_time<=floor): continue
         directional=candle.Close>candle.Open if side=="BUY" else candle.Close<candle.Open
@@ -62,10 +66,12 @@ def build_trade(event,timestamp,prefix15,frame5,side,leg,settings,end):
 
 def resolve_trade(trade,frame5,end):
     entry_time=pd.Timestamp(trade["entry_timestamp"]); tp1_reached=False; original_sl=float(trade["original_sl"])
+    entry_time = entry_time.tz_localize("UTC") if entry_time.tzinfo is None else entry_time.tz_convert("UTC")
+    window = frame5.loc[(frame5.index > entry_time) & (frame5.index + pd.Timedelta(minutes=5) <= end)]
     def realized(price): return ((price-trade["entry"])/(trade["entry"]-original_sl) if trade["side"]=="BUY" else (trade["entry"]-price)/(original_sl-trade["entry"]))
-    for timestamp,candle in frame5.iterrows():
+    for row in window.itertuples():
+        timestamp, candle = row.Index, row
         close_time=timestamp+pd.Timedelta(minutes=5)
-        if close_time<=entry_time or close_time>end: continue
         stop=trade["protected_sl"] if tp1_reached else trade["sl"]; stop_hit=candle.Low<=stop if trade["side"]=="BUY" else candle.High>=stop; protected_touched=candle.Low<=trade["protected_sl"] if trade["side"]=="BUY" else candle.High>=trade["protected_sl"]; tp1_hit=candle.High>=trade["tp1"] if trade["side"]=="BUY" else candle.Low<=trade["tp1"]; tp2_hit=candle.High>=trade["tp2"] if trade["side"]=="BUY" else candle.Low<=trade["tp2"]
         if (stop_hit and (tp2_hit or (tp1_hit and not tp1_reached))) or (not tp1_reached and protected_touched and (tp1_hit or tp2_hit)): result,price,r="AMBIGUOUS_INTRABAR",None,None
         elif tp2_hit: result,price="FULL_TP2_WIN",float(trade["tp2"]); r=realized(price)

@@ -40,9 +40,13 @@ class Fill:
     risk_amount: float
     planned_reward: float
     costs: float
+    risk_budget: float = 0.0
+    spread_cost: float = 0.0
+    slippage_cost: float = 0.0
+    commission_cost: float = 0.0
 
 
-def calculate_quantity(*, balance, risk_percent, entry, stop, spec: InstrumentSpec):
+def calculate_quantity(*, balance, risk_percent, entry, stop, spec: InstrumentSpec, costs=CostModel()):
     """Return quantity for a price-distance risk budget.
 
     ``value_per_price_unit`` must come from the broker's instrument
@@ -58,7 +62,12 @@ def calculate_quantity(*, balance, risk_percent, entry, stop, spec: InstrumentSp
     if distance <= 0 or spec.value_per_price_unit <= 0:
         raise ValueError("stop distance and broker value_per_price_unit are required")
     risk_amount = balance * risk_percent / 100.0
-    raw_quantity = risk_amount / (distance * float(spec.value_per_price_unit))
+    # A risk budget includes the modeled round-trip execution costs.  This
+    # keeps the rounded quantity from exceeding the configured percentage.
+    per_unit_cost = (
+        abs(float(costs.spread_price)) + 2.0 * abs(float(costs.slippage_price))
+    ) * float(spec.value_per_price_unit) + abs(float(costs.commission_per_unit))
+    raw_quantity = risk_amount / (distance * float(spec.value_per_price_unit) + per_unit_cost)
     if spec.volume_step is not None and float(spec.volume_step) > 0:
         step = float(spec.volume_step)
         # Tolerate binary representation noise at an exact broker step while
@@ -82,12 +91,120 @@ def prepare_fill(*, side, balance, risk_percent, entry, stop, target, spec: Inst
         raise ValueError("invalid BUY geometry")
     if side == "SELL" and not (target < entry < stop):
         raise ValueError("invalid SELL geometry")
-    quantity = calculate_quantity(balance=balance, risk_percent=risk_percent, entry=entry, stop=stop, spec=spec)
+    quantity = calculate_quantity(
+        balance=balance, risk_percent=risk_percent, entry=entry, stop=stop,
+        spec=spec, costs=costs,
+    )
     risk_amount = abs(entry - stop) * quantity * spec.value_per_price_unit
     reward = abs(target - entry) * quantity * spec.value_per_price_unit
-    costs_total = (abs(costs.spread_price) + abs(costs.slippage_price)) * quantity * spec.value_per_price_unit
-    costs_total += abs(costs.commission_per_unit) * quantity
-    return Fill(side, entry, stop, target, quantity, risk_amount, reward, costs_total)
+    spread_cost = abs(costs.spread_price) * quantity * spec.value_per_price_unit
+    slippage_cost = 2.0 * abs(costs.slippage_price) * quantity * spec.value_per_price_unit
+    commission_cost = abs(costs.commission_per_unit) * quantity
+    costs_total = spread_cost + slippage_cost + commission_cost
+    risk_budget = balance * risk_percent / 100.0
+    return Fill(
+        side, entry, stop, target, quantity, risk_amount, reward, costs_total,
+        risk_budget, spread_cost, slippage_cost, commission_cost,
+    )
+
+
+def execution_prices(*, side, entry, exit_price, costs=CostModel()):
+    """Return conservative executable entry/exit prices.
+
+    ``spread_price`` is the round-trip bid/ask differential and slippage is
+    modeled per side.  Candle OHLC remains the trigger source; these prices
+    are used only for the monetary ledger and never invent intrabar order.
+    """
+    side = str(side).upper()
+    half_spread = abs(float(costs.spread_price)) / 2.0
+    slip = abs(float(costs.slippage_price))
+    if side == "BUY":
+        return float(entry) + half_spread + slip, float(exit_price) - half_spread - slip
+    if side == "SELL":
+        return float(entry) - half_spread - slip, float(exit_price) + half_spread + slip
+    raise ValueError("side must be BUY or SELL")
+
+
+def resolve_trade_path(trade, candles):
+    """Resolve the strategy's staged TP1/TP2/protected-stop state.
+
+    ``candles`` is an iterable of mappings with timestamp/open/high/low.  A
+    trade without TP1/protected-stop fields uses the simple TP/SL contract
+    retained by the original oracle tests.  Same-candle opposing touches are
+    explicitly ambiguous.  If the candle opens beyond an active level, its
+    open is returned as a gap-through execution price.
+    """
+    side = str(trade["side"]).upper()
+    entry = float(trade["entry"])
+    original_stop = float(trade.get("sl", trade.get("original_sl")))
+    tp1 = trade.get("tp1")
+    tp2 = trade.get("tp2", trade.get("target"))
+    protected = trade.get("protected_sl", trade.get("protected_sl_price"))
+    staged = tp1 is not None and protected is not None and tp2 is not None
+    armed = False
+
+    def touch(candle, level, kind):
+        high, low = float(candle["high"]), float(candle["low"])
+        opening = candle.get("open")
+        open_price = float(opening) if opening is not None else None
+        if side == "BUY":
+            hit = low <= float(level) if kind == "stop" else high >= float(level)
+            gap = open_price is not None and (
+                (kind == "stop" and open_price <= float(level))
+                or (kind == "target" and open_price >= float(level))
+            )
+        else:
+            hit = high >= float(level) if kind == "stop" else low <= float(level)
+            gap = open_price is not None and (
+                (kind == "stop" and open_price >= float(level))
+                or (kind == "target" and open_price <= float(level))
+            )
+        return bool(hit), (open_price if gap else float(level)), bool(gap)
+
+    def result(result_name, price, candle, *, gap=False):
+        risk = abs(entry - original_stop)
+        if result_name in {"AMBIGUOUS_INTRABAR", "UNRESOLVED_OPEN"}:
+            realized = None
+        elif side == "BUY":
+            realized = (float(price) - entry) / risk if risk else None
+        else:
+            realized = (entry - float(price)) / risk if risk else None
+        timestamp = candle.get("close_time") or candle.get("timestamp")
+        return {
+            "result": result_name,
+            "exit_price": None if price is None else float(price),
+            "realized_r": realized,
+            "timestamp": timestamp,
+            "gap_through": bool(gap),
+        }
+
+    for candle in candles:
+        stop_level = float(protected if armed else original_stop)
+        stop_hit, stop_price, stop_gap = touch(candle, stop_level, "stop")
+        if staged:
+            tp1_hit, tp1_price, tp1_gap = touch(candle, tp1, "target")
+            tp2_hit, tp2_price, tp2_gap = touch(candle, tp2, "target")
+            protected_hit, protected_price, protected_gap = touch(candle, protected, "stop")
+            if (stop_hit and (tp2_hit or (tp1_hit and not armed))) or (
+                not armed and protected_hit and (tp1_hit or tp2_hit)
+            ):
+                return result("AMBIGUOUS_INTRABAR", None, candle)
+            if tp2_hit:
+                return result("FULL_TP2_WIN", tp2_price, candle, gap=tp2_gap)
+            if stop_hit:
+                return result("PROTECTED_WIN" if armed else "LOSS", stop_price, candle, gap=stop_gap)
+            if tp1_hit:
+                armed = True
+                continue
+        else:
+            target_hit, target_price, target_gap = touch(candle, tp2, "target")
+            if stop_hit and target_hit:
+                return result("AMBIGUOUS_INTRABAR", None, candle)
+            if target_hit:
+                return result("TP", target_price, candle, gap=target_gap)
+            if stop_hit:
+                return result("SL", stop_price, candle, gap=stop_gap)
+    return result("UNRESOLVED_OPEN", None, {"timestamp": None})
 
 
 def resolve_ohlc_candle(fill: Fill, candle: dict):

@@ -23,7 +23,8 @@ import pandas as pd
 _REPORT_LOCK = threading.Lock()
 _REPORTS: dict[str, dict] = {}
 _MAX_REPORTS = 4
-_WINDOW_DAYS = 31
+_WINDOW_DAYS = None
+_ARCHIVE_CHUNK_DAYS = 31
 _SYMBOLS = ("EURUSD", "XAUUSD")
 _TIMEFRAMES = ("5m", "15m")
 
@@ -140,18 +141,33 @@ def _commission_observation():
         detail = raw.get("closePositionDetail") if isinstance(raw, dict) else None
         if not isinstance(detail, dict) or detail.get("commission") is None:
             continue
+        try:
+            from ctrader_connector import parse_ctrader_money
+            amount = parse_ctrader_money(detail.get("commission"), detail.get("moneyDigits") or raw.get("moneyDigits") or 2)
+        except Exception:
+            amount = None
+        volume = deal.get("volume_units")
+        try:
+            per_unit = abs(float(amount)) / abs(float(volume)) if amount is not None and float(volume) > 0 else None
+        except (TypeError, ValueError, ZeroDivisionError):
+            per_unit = None
         observed.append({
             "symbol": deal.get("symbol"),
             "commission_raw_present": True,
-            "volume_units": deal.get("volume_units"),
+            "volume_units": volume,
+            "commission_amount": amount,
+            "commission_per_unit": per_unit,
             "money_digits": detail.get("moneyDigits") or raw.get("moneyDigits"),
         })
+    rates = [float(item["commission_per_unit"]) for item in observed if item.get("commission_per_unit") is not None]
     return {
         "available": bool(observed),
         "reason": None if observed else "no_recent_closed_deal_commission_observation",
         "deals": len(deals),
         "observations": observed[:100],
         "historical_tariff_available": False,
+        "observed_commission_per_unit": (sum(rates) / len(rates)) if rates else None,
+        "commission_rate_observation_count": len(rates),
         "note": "cTrader commission is observed per closed deal; no account tariff is inferred for historical candles.",
     }
 
@@ -187,16 +203,34 @@ def _archive_window(symbol: str):
     coverage5 = db_archive_coverage(symbol, "5m") or {}
     if not coverage.get("first") or not coverage.get("last") or not coverage5.get("first"):
         raise CertificationUnavailable(f"admitted archive unavailable for {symbol}")
-    last = min(_timestamp(coverage["last"]), _timestamp(coverage5["last"]))
-    end = last + pd.Timedelta(minutes=15)
-    start = max(_timestamp(coverage["first"]), end - pd.Timedelta(days=_WINDOW_DAYS))
-    frame15 = load_db_archive(symbol, "15m", start.to_pydatetime(), end.to_pydatetime())
-    frame5 = load_db_archive(symbol, "5m", start.to_pydatetime(), end.to_pydatetime())
+    start = max(_timestamp(coverage["first"]), _timestamp(coverage5["first"]))
+    end = max(_timestamp(coverage["last"]) + pd.Timedelta(minutes=15), _timestamp(coverage5["last"]) + pd.Timedelta(minutes=5))
+
+    def load_batched(timeframe):
+        frames = []
+        cursor = start
+        batches = 0
+        while cursor <= end:
+            chunk_end = min(cursor + pd.Timedelta(days=_ARCHIVE_CHUNK_DAYS) - pd.Timedelta(nanoseconds=1), end)
+            frame = load_db_archive(symbol, timeframe, cursor.to_pydatetime(), chunk_end.to_pydatetime())
+            if frame is not None and not frame.empty:
+                frames.append(frame)
+            batches += 1
+            cursor = chunk_end + pd.Timedelta(nanoseconds=1)
+        if not frames:
+            return pd.DataFrame(), batches
+        merged = pd.concat(frames).sort_index()
+        return merged.loc[~merged.index.duplicated(keep="first")], batches
+
+    frame15, batches15 = load_batched("15m")
+    frame5, batches5 = load_batched("5m")
     if frame15 is None or frame5 is None or frame15.empty or frame5.empty:
         raise CertificationUnavailable(f"admitted archive window has no usable candles for {symbol}")
     return start, end, frame15, frame5, {
         "15m": coverage,
         "5m": coverage5,
+        "processing_batches": {"15m": batches15, "5m": batches5},
+        "continuous_state": True,
     }
 
 
@@ -249,7 +283,7 @@ def _broker_observations():
     }
 
 
-def _settings_for_symbol(observation: dict, quote: dict, account: dict, *, spread_factor=1.0, commission_per_unit=0.0):
+def _settings_for_symbol(observation: dict, quote: dict, account: dict, *, spread_factor=1.0, commission_per_unit=0.0, slippage_price=0.0):
     from services.strategy_settings_service import defaults
     metadata = observation
     tick = float(metadata.get("tick_size") or 0)
@@ -279,7 +313,7 @@ def _settings_for_symbol(observation: dict, quote: dict, account: dict, *, sprea
         "execution_costs": {
             "spread_price": spread_price,
             "commission_per_unit": float(commission_per_unit),
-            "slippage_price": 0.0,
+            "slippage_price": float(slippage_price),
         },
     }
     return settings
@@ -294,7 +328,7 @@ def _canonical_replay(result: dict):
     }
 
 
-def _run_symbol(symbol: str, broker: dict, quote: dict, progress=None, *, progress_start=25, progress_end=60):
+def _run_symbol(symbol: str, broker: dict, quote: dict, progress=None, *, progress_start=25, progress_end=60, commission=None):
     from services.strategy_lab import run_replay
 
     start, end, frame15, frame5, coverage = _archive_window(symbol)
@@ -304,9 +338,14 @@ def _run_symbol(symbol: str, broker: dict, quote: dict, progress=None, *, progre
         raise CertificationUnavailable(f"validated broker metadata unavailable for {symbol}: {observation.get('reason')}")
     if not account.get("balance_verified") or account.get("balance") is None:
         raise CertificationUnavailable("authenticated broker balance is unavailable")
+    observed_commission = float((commission or {}).get("observed_commission_per_unit") or 0.0)
+    # Historical bid/ask and slippage are not present in the candle archive.
+    # The zero and observed scenarios are therefore explicit conditional
+    # calculations; the stress scenario doubles every available cost input.
     scenarios = {
-        "observed_quote_cost": {"spread_factor": 1.0, "commission_per_unit": 0.0},
-        "stress_quote_cost": {"spread_factor": 1.5, "commission_per_unit": 0.0},
+        "zero_cost": {"spread_factor": 0.0, "commission_per_unit": 0.0, "slippage_price": 0.0},
+        "observed_quote_cost": {"spread_factor": 1.0, "commission_per_unit": observed_commission, "slippage_price": 0.0},
+        "stress_quote_cost": {"spread_factor": 1.5, "commission_per_unit": observed_commission * 2.0, "slippage_price": 0.0},
     }
     scenario_results = {}
     scenario_items = list(scenarios.items())
@@ -319,6 +358,7 @@ def _run_symbol(symbol: str, broker: dict, quote: dict, progress=None, *, progre
             observation, quote, account,
             spread_factor=cost["spread_factor"],
             commission_per_unit=cost["commission_per_unit"],
+            slippage_price=cost.get("slippage_price", 0.0),
         )
         first = run_replay(symbol, "baseline_v1", start, end, frames=(frame15, frame5), settings=settings)
         if callable(progress):
@@ -329,11 +369,16 @@ def _run_symbol(symbol: str, broker: dict, quote: dict, progress=None, *, progre
         first_hash, second_hash = _digest(_canonical_replay(first)), _digest(_canonical_replay(second))
         trades = first.get("trades") or []
         oracle_status = [str((trade.get("execution_oracle") or {}).get("status")) for trade in trades]
+        reconciliations = [
+            (trade.get("execution_oracle") or {}).get("reconciliation")
+            for trade in trades
+        ]
         scenario_results[name] = {
             "settings": {
                 "risk_per_trade_percent": 1.0,
                 "starting_balance": account.get("balance"),
-                "execution_costs": settings["execution_costs"],
+                    "execution_costs": settings["execution_costs"],
+                    "cost_scenario": name,
             },
             "summary": first.get("summary"),
             "candle_counts": first.get("candle_counts"),
@@ -348,11 +393,13 @@ def _run_symbol(symbol: str, broker: dict, quote: dict, progress=None, *, progre
                 "planned_trade_count": sum(status == "planned" for status in oracle_status),
                 "unavailable_trade_count": sum(status != "planned" for status in oracle_status),
                 "all_trades_have_oracle": all(status == "planned" for status in oracle_status),
+                "reconciled_trade_count": sum(bool(item and item.get("matches")) for item in reconciliations),
+                "reconciliation_mismatch_count": sum(bool(item and not item.get("matches")) for item in reconciliations),
             },
         }
     return {
         "symbol": symbol,
-        "window": {"start": start.isoformat(), "end": end.isoformat(), "days": _WINDOW_DAYS},
+        "window": {"start": start.isoformat(), "end": end.isoformat(), "days": (end - start).total_seconds() / 86400.0},
         "coverage": coverage,
         "gaps": {"5m": _gaps(frame5, 5), "15m": _gaps(frame15, 15)},
         "scenarios": scenario_results,
@@ -392,6 +439,7 @@ def run_certification(progress=None) -> dict:
             results[symbol] = _run_symbol(
                 symbol, broker, quotes.get(symbol) or {}, progress,
                 progress_start=bounds[0], progress_end=bounds[1],
+                commission=commission,
             )
         except CertificationUnavailable as exc:
             errors[symbol] = str(exc)
@@ -404,21 +452,21 @@ def run_certification(progress=None) -> dict:
     ) if results else False
     oracle_complete = all(
         scenario.get("oracle", {}).get("all_trades_have_oracle")
+        and scenario.get("oracle", {}).get("reconciliation_mismatch_count", 0) == 0
         for result in results.values()
         for scenario in result.get("scenarios", {}).values()
     ) if results else False
     metadata_complete = all(item.get("ok") for item in broker.get("symbols", {}).values())
     account_complete = bool(broker.get("selected_account", {}).get("balance_verified"))
-    # Historical spread/commission are not silently inferred from a current
-    # quote.  The report is therefore conditional until a real historical
-    # bid/ask+commission stream is supplied.
+    # Current quote spread and recent observed commission are conditional
+    # assumptions; no historical bid/ask or tariff is inferred.
     historical_execution_costs_verified = False
     status = "PASS" if (
         results and not errors and reproducible and oracle_complete
         and metadata_complete and account_complete and historical_execution_costs_verified
     ) else "CONDITIONAL"
     report = {
-        "report_version": "v38.11-owner-certification-v1",
+        "report_version": "v38.12-execution-mathematics-certification-v1",
         "report_id": str(uuid.uuid4()),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "certification_status": status,
@@ -429,9 +477,9 @@ def run_certification(progress=None) -> dict:
             "auto_trading": False,
             "broker_orders_submitted": False,
             "strategy": "baseline_v1",
-            "window_days_per_symbol": _WINDOW_DAYS,
+            "window_days_per_symbol": "complete_admitted_archive",
             "archive_source": "neon_admitted_research_archive",
-            "historical_cost_limitation": "Current quote spread is observed; historical bid/ask and account commission tariff are not inferred.",
+            "historical_cost_limitation": "Current quote spread and recent closed-deal commission are conditional sensitivities; historical bid/ask, slippage and a tariff are not inferred from candles.",
         },
         "broker": broker,
         "quotes": quotes,
@@ -488,6 +536,6 @@ def html_report(report: dict) -> str:
     payload = json.dumps(report, indent=2, sort_keys=True, allow_nan=False)
     status = html.escape(str(report.get("certification_status")))
     report_id = html.escape(str(report.get("report_id")))
-    return f"""<!doctype html><html><head><meta charset='utf-8'><title>NathauxFX V38.11 Certification</title>
+    return f"""<!doctype html><html><head><meta charset='utf-8'><title>NathauxFX V38.12 Execution Mathematics Certification</title>
 <style>body{{background:#07111f;color:#e7eef8;font:15px system-ui,sans-serif;max-width:1100px;margin:30px auto;padding:0 18px}}h1{{color:#57d68d}}.status{{font-size:1.5em;font-weight:700}}pre{{background:#0d1a2c;border:1px solid #20324b;border-radius:10px;padding:16px;overflow:auto;white-space:pre-wrap}}</style></head>
-<body><h1>NathauxFX V38.11 execution certification</h1><p class='status'>Status: {status}</p><p>Report ID: {report_id}</p><p>Read-only staging report. Auto Trading is OFF and no broker order path is used.</p><pre>{html.escape(payload)}</pre></body></html>"""
+    <body><h1>NathauxFX V38.12 execution mathematics certification</h1><p class='status'>Status: {status}</p><p>Report ID: {report_id}</p><p>Read-only staging report. Auto Trading is OFF and no broker order path is used.</p><p>The report includes the independent TP1/TP2/protected-stop oracle, zero/observed/stressed cost scenarios, sequential equity ledger, and archive gap quarantine.</p><pre>{html.escape(payload)}</pre></body></html>"""

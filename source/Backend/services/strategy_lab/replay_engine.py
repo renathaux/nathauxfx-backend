@@ -11,7 +11,9 @@ from . import production_math
 from .execution_oracle import (
     CostModel,
     InstrumentSpec,
+    execution_prices,
     prepare_fill,
+    resolve_trade_path,
     resolve_ohlc_candle,
 )
 
@@ -105,6 +107,7 @@ def _oracle_frame(frame5):
         "ticks": index.to_numpy(dtype="datetime64[us]").astype("int64"),
         "high": frame5["High"].to_numpy(dtype=float, copy=False),
         "low": frame5["Low"].to_numpy(dtype=float, copy=False),
+        "open": frame5["Open"].to_numpy(dtype=float, copy=False),
     }
 
 
@@ -181,29 +184,167 @@ def _attach_oracle_ledger(trade, frame5, settings, end, symbol, *, oracle_frame=
         if stop > start:
             highs = oracle_frame["high"][start:stop]
             lows = oracle_frame["low"][start:stop]
-            if fill.side == "BUY":
-                stop_hit = lows <= fill.stop
-                target_hit = highs >= fill.target
-            else:
-                stop_hit = highs >= fill.stop
-                target_hit = lows <= fill.target
-            hit = stop_hit | target_hit
-            positions = np.flatnonzero(hit)
-            if positions.size:
-                offset = int(positions[0])
-                first_index = start + offset
-                both = bool(stop_hit[offset] and target_hit[offset])
-                if both:
-                    outcome = {"result": "AMBIGUOUS_INTRABAR", "exit_price": None, "realized_r": None}
-                elif bool(target_hit[offset]):
-                    outcome = {"result": "TP", "exit_price": fill.target, "realized_r": 1.0}
-                else:
-                    outcome = {"result": "SL", "exit_price": fill.stop, "realized_r": -1.0}
-                close_time = oracle_frame["index"][first_index] + pd.Timedelta(minutes=5)
-                status["first_touch"] = {"timestamp": close_time.isoformat(), **outcome}
+            def candle_rows():
+                for index_position in range(start, stop):
+                    close_time = oracle_frame["index"][index_position] + pd.Timedelta(minutes=5)
+                    yield {
+                        "timestamp": oracle_frame["index"][index_position].isoformat(),
+                        "close_time": close_time.isoformat(),
+                        "open": float(oracle_frame["open"][index_position]),
+                        "high": float(oracle_frame["high"][index_position]),
+                        "low": float(oracle_frame["low"][index_position]),
+                    }
+            if stop > start:
+                outcome = resolve_trade_path(trade, candle_rows())
+                status["first_touch"] = {
+                    "timestamp": outcome.get("timestamp"),
+                    "result": outcome.get("result"),
+                    "exit_price": outcome.get("exit_price"),
+                    "realized_r": outcome.get("realized_r"),
+                    "gap_through": outcome.get("gap_through", False),
+                }
+                status["reconciliation"] = {
+                    "strategy_result": trade.get("result"),
+                    "strategy_r": trade.get("r_result"),
+                    "oracle_result": outcome.get("result"),
+                    "oracle_r": outcome.get("realized_r"),
+                    "matches": (
+                        trade.get("result") == outcome.get("result")
+                        and (
+                            trade.get("r_result") is None
+                            or outcome.get("realized_r") is None
+                            or abs(float(trade.get("r_result")) - float(outcome.get("realized_r"))) <= 1e-9
+                        )
+                    ),
+                }
     except (TypeError, ValueError, KeyError) as exc:
         status.update({"status": "unavailable", "reason": f"oracle_input_invalid:{type(exc).__name__}"})
     trade["execution_oracle"] = status
+
+
+def _apply_execution_ledger(trades, settings, symbol):
+    """Attach a sequential, cost-aware monetary ledger to every trade.
+
+    Strategy resolution remains unchanged and is kept beside this ledger.  A
+    fresh fill is sized from the equity available immediately before each
+    trade, with modeled costs included in the 1% budget.  No broker order is
+    submitted and no historical spread is inferred beyond the explicit
+    scenario settings.
+    """
+    spec, reason = _oracle_spec(settings, symbol)
+    balance = settings.get("starting_balance")
+    if spec is None or balance is None:
+        return {"available": False, "reason": reason or "missing_starting_balance"}
+    try:
+        equity = float(balance)
+    except (TypeError, ValueError):
+        return {"available": False, "reason": "invalid_starting_balance"}
+    costs_raw = settings.get("execution_costs") or {}
+    costs = CostModel(
+        spread_price=float(costs_raw.get("spread_price", 0.0)),
+        commission_per_unit=float(costs_raw.get("commission_per_unit", 0.0)),
+        slippage_price=float(costs_raw.get("slippage_price", 0.0)),
+    )
+    peak = equity
+    max_drawdown = 0.0
+    resolved_count = 0
+    total_midpoint_gross = 0.0
+    total_executable_gross = 0.0
+    total_net = 0.0
+    for trade in trades:
+        before = equity
+        ledger = {
+            "status": "unresolved",
+            "equity_before": before,
+            "planned_risk_percent": float(settings.get("risk_per_trade_percent", 1.0)),
+            "planned_risk_budget": before * float(settings.get("risk_per_trade_percent", 1.0)) / 100.0,
+            "planned_entry": float(trade["entry"]),
+            "planned_stop": float(trade["sl"]),
+            "planned_tp1": float(trade.get("tp1")) if trade.get("tp1") is not None else None,
+            "planned_tp2": float(trade.get("tp2")) if trade.get("tp2") is not None else None,
+        }
+        try:
+            fill = prepare_fill(
+                side=trade["side"], balance=before,
+                risk_percent=float(settings.get("risk_per_trade_percent", 1.0)),
+                entry=float(trade["entry"]), stop=float(trade["sl"]),
+                target=float(trade["tp2"]), spec=spec, costs=costs,
+            )
+        except (TypeError, ValueError) as exc:
+            ledger.update({"status": "unavailable", "reason": f"fill_invalid:{type(exc).__name__}"})
+            trade["execution_ledger"] = ledger
+            continue
+        planned_costs = fill.costs
+        risk_budget = fill.risk_budget
+        ledger.update({
+            "status": "planned",
+            "quantity": fill.quantity,
+            "planned_gross_risk": fill.risk_amount,
+            "planned_execution_costs": planned_costs,
+            "planned_risk_including_costs": fill.risk_amount + planned_costs,
+            "planned_risk_within_budget": fill.risk_amount + planned_costs <= risk_budget + 1e-8,
+            "spread_cost": fill.spread_cost,
+            "slippage_cost": fill.slippage_cost,
+            "commission_cost": fill.commission_cost,
+            "planned_reward": fill.planned_reward,
+            "planned_rr": fill.planned_reward / fill.risk_amount if fill.risk_amount else None,
+        })
+        outcome = (trade.get("execution_oracle") or {}).get("first_touch") or {}
+        raw_exit = outcome.get("exit_price")
+        outcome_name = outcome.get("result")
+        if raw_exit is None and trade.get("result") not in {"AMBIGUOUS_INTRABAR", "UNRESOLVED_OPEN", None}:
+            raw_exit = trade.get("exit_price")
+            outcome_name = trade.get("result")
+        if raw_exit is None or outcome_name in {None, "AMBIGUOUS_INTRABAR", "UNRESOLVED_OPEN"}:
+            ledger.update({"status": "unresolved", "exit_reason": outcome_name or trade.get("result")})
+            trade["execution_ledger"] = ledger
+            continue
+        actual_entry, actual_exit = execution_prices(
+            side=trade["side"], entry=float(trade["entry"]),
+            exit_price=float(raw_exit), costs=costs,
+        )
+        sign = 1.0 if str(trade["side"]).upper() == "BUY" else -1.0
+        midpoint_gross = sign * (float(raw_exit) - float(trade["entry"])) * fill.quantity * spec.value_per_price_unit
+        executable_gross = sign * (actual_exit - actual_entry) * fill.quantity * spec.value_per_price_unit
+        net = midpoint_gross - fill.costs
+        equity = before + net
+        peak = max(peak, equity)
+        drawdown = peak - equity
+        max_drawdown = max(max_drawdown, drawdown)
+        resolved_count += 1
+        total_midpoint_gross += midpoint_gross
+        total_executable_gross += executable_gross
+        total_net += net
+        ledger.update({
+            "exit_reason": outcome_name,
+            "actual_entry": actual_entry,
+            "actual_exit": actual_exit,
+            "midpoint_gross_pnl": midpoint_gross,
+            "gross_pnl": executable_gross,
+            "net_pnl": net,
+            "gross_r": midpoint_gross / fill.risk_amount if fill.risk_amount else None,
+            "net_r": net / fill.risk_amount if fill.risk_amount else None,
+            "equity_after": equity,
+            "drawdown_cash": drawdown,
+            "gap_through": bool(outcome.get("gap_through", False)),
+            "status": "resolved",
+        })
+        trade["execution_ledger"] = ledger
+    return {
+        "available": True,
+        "starting_balance": float(balance),
+        "final_balance": equity,
+        "max_drawdown_cash": max_drawdown,
+        "resolved_trade_count": resolved_count,
+        "gross_pnl_midpoint": total_midpoint_gross,
+        "gross_pnl_executable": total_executable_gross,
+        "net_pnl": total_net,
+        "cost_model": {
+            "spread_price": costs.spread_price,
+            "commission_per_unit": costs.commission_per_unit,
+            "slippage_price_per_side": costs.slippage_price,
+        },
+    }
 
 
 def _strategy_engine(strategy):
@@ -420,6 +561,7 @@ def run_replay(symbol, strategy, start, end=None, *, session_factory=None, frame
         trades.append(active)
         trace.append(event_trace)
 
+    monetary = _apply_execution_ledger(trades, settings, symbol)
     summary = {
         "total_smc_events": len(events),
         "bos_count": sum(e["event_type"] == "BOS" for e in events),
@@ -432,6 +574,15 @@ def run_replay(symbol, strategy, start, end=None, *, session_factory=None, frame
         "ambiguous": sum(t["result"] == "AMBIGUOUS_INTRABAR" for t in trades),
         "unresolved_open": sum(t["result"] == "UNRESOLVED_OPEN" for t in trades),
         **summarize_r(trades),
+        "monetary": {
+            "available": bool(monetary.get("available")),
+            "final_balance": monetary.get("final_balance"),
+            "max_drawdown_cash": monetary.get("max_drawdown_cash"),
+            "resolved_trade_count": monetary.get("resolved_trade_count", 0),
+            "gross_pnl_midpoint": monetary.get("gross_pnl_midpoint"),
+            "gross_pnl_executable": monetary.get("gross_pnl_executable"),
+            "net_pnl": monetary.get("net_pnl"),
+        },
     }
     return {
         "strategy_version": strategy, "symbol": symbol,
@@ -454,6 +605,7 @@ def run_replay(symbol, strategy, start, end=None, *, session_factory=None, frame
                 ),
                 "requires_explicit_broker_spec_and_balance": True,
             },
+            "execution_ledger": monetary,
             "symbol_point_size": production_math.point_size_for_symbol(symbol),
             "broker_metadata_observation": settings.get("broker_metadata_observation"),
             "broker_account_currency": settings.get("broker_account_currency"),
