@@ -25,14 +25,18 @@
     return `<span class="${numeric < 0 ? "negative-r" : numeric > 0 ? "positive-r" : "neutral-r"}">${numeric.toFixed(2)}R</span>`;
   };
   const authenticatedHeaders = () => {
-    const token = String(sessionStorage.getItem("flowsignal_user_session_token") || "").trim();
-    const csrf = String(sessionStorage.getItem("flowsignal_csrf_token") || "").trim();
+    const auth = window.FlowSignalAuth;
+    const rawToken = String(auth?.sessionToken || sessionStorage.getItem("flowsignal_user_session_token") || "").trim();
+    const token = rawToken === "__flowsignal_cookie_session__" ? "" : rawToken;
+    const csrf = String(auth?.csrf || sessionStorage.getItem("flowsignal_csrf_token") || "").trim();
     const headers = token ? { Authorization: `FlowSignalUser ${token}` } : {};
     // The Personal Edition auth layer also accepts its session cookie.  A
     // state-changing certification request still requires the CSRF token.
     if (csrf) headers["X-FlowSignal-CSRF"] = csrf;
     return headers;
   };
+  const authenticatedFetch = (input, init) =>
+    window.FlowSignalApi?.fetch ? window.FlowSignalApi.fetch(input, init) : window.fetch(input, init);
 
   const toDateInput = value => {
     const date = new Date(value);
@@ -47,7 +51,7 @@
     const responses = await Promise.all(["15m", "5m"].map(async timeframe => {
       let coverage = null;
       try {
-        const coverageResponse = await fetch(
+        const coverageResponse = await authenticatedFetch(
           `${backend}/research/historical/coverage?symbol=${symbol}&timeframe=${timeframe}`,
           { credentials: "include", cache: "no-store", headers: authenticatedHeaders() }
         );
@@ -64,7 +68,7 @@
           source: "research_archive",
         };
       }
-      const response = await fetch(
+      const response = await authenticatedFetch(
         `${backend}/chart/candles-history?symbol=${symbol}&timeframe=${timeframe}&days=62`,
         { credentials: "include", cache: "no-store" }
       );
@@ -118,7 +122,7 @@
     rows.innerHTML = '<tr><td colspan="9">Loading…</td></tr>';
     try {
       validateReplayRange();
-      const response = await fetch(`${backend}/strategy-lab/replay`, {
+      const response = await authenticatedFetch(`${backend}/strategy-lab/replay`, {
         method: "POST", credentials: "include",
         headers: { "Content-Type": "application/json", ...authenticatedHeaders() },
         body: JSON.stringify({
@@ -156,7 +160,10 @@
     certificationStatus.textContent = "Running owner-authenticated read-only checks…";
     certificationReport.hidden = true;
     try {
-      const response = await fetch(`${backend}/personal/certification/run`, {
+      // Refresh the authoritative session first.  This repopulates the CSRF
+      // token after a page transition or a cookie-only session restoration.
+      await window.FlowSignalAuth?.session?.();
+      const response = await authenticatedFetch(`${backend}/personal/certification/run`, {
         method: "POST", credentials: "include",
         headers: { "Content-Type": "application/json", ...authenticatedHeaders() },
         body: "{}",

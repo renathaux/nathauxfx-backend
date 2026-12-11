@@ -151,7 +151,15 @@ def current_user_with_csrf(request: Request):
     token, _ = request_session_token(request); snapshot = session_snapshot(token)
     if not snapshot:
         raise HTTPException(status_code=401, detail="AUTHENTICATION_REQUIRED")
-    supplied = str(request.headers.get("x-csrf-token") or request.headers.get("x-csrf") or "")
+    # ``user-auth.js`` and the shared FlowSignal API client use the canonical
+    # X-FlowSignal-CSRF header.  Keep the older aliases for compatibility, but
+    # do not weaken the comparison or accept a token from the request body.
+    supplied = str(
+        request.headers.get("x-flowsignal-csrf")
+        or request.headers.get("x-csrf-token")
+        or request.headers.get("x-csrf")
+        or ""
+    )
     if not supplied or not hmac.compare_digest(supplied, snapshot[1]):
         raise HTTPException(status_code=403, detail="CSRF_REQUIRED")
     return snapshot[0]

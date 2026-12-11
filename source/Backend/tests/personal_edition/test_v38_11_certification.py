@@ -90,3 +90,40 @@ def test_certification_replays_twice_and_records_oracle_and_hash(monkeypatch):
     for symbol in certification._SYMBOLS:
         assert report["symbols"][symbol]["scenarios"]["observed_quote_cost"]["oracle"]["all_trades_have_oracle"] is True
     assert certification.get_report(report["report_id"])["report_sha256"] == report["report_sha256"]
+
+
+def test_certification_csrf_accepts_shared_client_header_and_rejects_missing_or_invalid(monkeypatch):
+    from fastapi.testclient import TestClient
+    from personal_edition import certification
+    from tests.personal_edition.test_v38_2_readiness import _app
+
+    # Reuse the existing owner-auth fixture and expose only the staging flag;
+    # the certification body is stubbed so this test never reaches broker IO.
+    app = _app(monkeypatch)
+    monkeypatch.setenv("PERSONAL_CERTIFICATION_ENABLED", "true")
+    monkeypatch.setenv("PERSONAL_CERTIFICATION_STAGE", "staging")
+    monkeypatch.setattr(certification, "run_certification", lambda: {
+        "report_id": "csrf-test", "report_sha256": "hash", "certification_status": "CONDITIONAL"
+    })
+    client = TestClient(app)
+    login = client.post("/auth/login", json={
+        "email": "owner@example.com", "password": "correct-password"
+    })
+    assert login.status_code == 200
+    token = login.json()["session_token"]
+    csrf = login.json()["csrf_token"]
+    base = {"Authorization": f"Bearer {token}"}
+
+    missing = client.post("/personal/certification/run", json={}, headers=base)
+    assert missing.status_code == 403
+    invalid = client.post(
+        "/personal/certification/run", json={},
+        headers={**base, "X-FlowSignal-CSRF": "wrong-token"},
+    )
+    assert invalid.status_code == 403
+    valid = client.post(
+        "/personal/certification/run", json={},
+        headers={**base, "X-FlowSignal-CSRF": csrf},
+    )
+    assert valid.status_code == 200
+    assert valid.json()["report_id"] == "csrf-test"
