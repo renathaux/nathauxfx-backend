@@ -196,6 +196,41 @@ def _gaps(frame: pd.DataFrame, minutes: int):
     return {"count": len(gaps), "examples": gaps[:50], "status": "checked"}
 
 
+def _derived_timeframe_comparison(frame5: pd.DataFrame, native: pd.DataFrame, timeframe: str):
+    """Compare native admitted higher-timeframe candles to complete M5 derivation."""
+    from services.research_historical_archive import derive_from_m5
+    try:
+        derived, diagnostics = derive_from_m5(frame5, timeframe)
+    except Exception as exc:
+        return {"status": "error", "reason": f"{type(exc).__name__}:{exc}"}
+    if derived.empty or native.empty:
+        return {
+            "status": "no_overlap",
+            "derived_rows": int(len(derived)),
+            "native_rows": int(len(native)),
+            "incomplete_groups": int(len(diagnostics.get("incomplete_groups", []))),
+        }
+    common = native.index.intersection(derived.index)
+    mismatch = 0
+    max_delta = 0.0
+    for field in ("Open", "High", "Low", "Close"):
+        if field not in native or field not in derived:
+            continue
+        delta = (native.loc[common, field].astype(float) - derived.loc[common, field].astype(float)).abs()
+        mismatch += int((delta > 1e-10).sum())
+        if len(delta):
+            max_delta = max(max_delta, float(delta.max()))
+    return {
+        "status": "checked",
+        "native_rows": int(len(native)),
+        "derived_rows": int(len(derived)),
+        "overlap_rows": int(len(common)),
+        "mismatch_field_count": mismatch,
+        "max_ohlc_delta": max_delta,
+        "incomplete_groups": int(len(diagnostics.get("incomplete_groups", []))),
+    }
+
+
 def _archive_window(symbol: str):
     from services.research_archive_database import db_archive_coverage, load_db_archive
 
@@ -402,6 +437,9 @@ def _run_symbol(symbol: str, broker: dict, quote: dict, progress=None, *, progre
         "window": {"start": start.isoformat(), "end": end.isoformat(), "days": (end - start).total_seconds() / 86400.0},
         "coverage": coverage,
         "gaps": {"5m": _gaps(frame5, 5), "15m": _gaps(frame15, 15)},
+        "native_vs_derived": {
+            "15m": _derived_timeframe_comparison(frame5, frame15, "15m"),
+        },
         "scenarios": scenario_results,
     }
 
