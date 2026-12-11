@@ -160,10 +160,15 @@ def _run_job_process(job_type: str, job_id: str, payload: dict):
         jobs.fail(job_id, "UNKNOWN_RESEARCH_JOB_TYPE")
 
 
-def _reap_research_process(process):
+def _reap_research_process(process, job_id):
     global _RESEARCH_PROCESS
     try:
         process.join()
+        if process.exitcode not in (0, None):
+            from personal_edition import jobs
+            current = jobs.get(job_id)
+            if current and current.get("status") == "running":
+                jobs.fail(job_id, f"RESEARCH_WORKER_EXITED:{process.exitcode}")
     finally:
         with _RESEARCH_PROCESS_LOCK:
             if _RESEARCH_PROCESS is process:
@@ -201,7 +206,7 @@ def _launch_research_process(job_type: str, job_id: str, payload: dict):
         _RESEARCH_PROCESS = process
         threading.Thread(
             target=_reap_research_process,
-            args=(process,),
+            args=(process, str(job_id)),
             daemon=True,
             name=f"personal-reap-{str(job_id)[:8]}",
         ).start()

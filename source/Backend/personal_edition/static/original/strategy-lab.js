@@ -196,9 +196,26 @@
       );
       if (!response.ok) return;
       const payload = await response.json().catch(function () { return {}; });
-      const active = (Array.isArray(payload.jobs) ? payload.jobs : [])
+      const jobs = Array.isArray(payload.jobs) ? payload.jobs : [];
+      const active = jobs
         .find(function (job) { return ["queued", "running"].includes(job.status); });
-      if (!active) return;
+      if (!active) {
+        const completed = jobs.find(function (job) { return job.status === "completed"; });
+        if (!completed || !completed.result) return;
+        if (completed.job_type === "certification") {
+          const report = completed.result;
+          const id = String(report.report_id || completed.result_id || "");
+          certificationStatus.textContent = "Completed: " + (report.certification_status || "CONDITIONAL")
+            + ". SHA-256 " + String(report.report_sha256 || "").slice(0, 16) + "…";
+          if (id) {
+            certificationReport.href = backend + "/personal/certification/report/" + encodeURIComponent(id);
+            certificationReport.hidden = false;
+          }
+        } else if (completed.job_type === "replay") {
+          renderReplayResult(completed.result);
+        }
+        return;
+      }
       if (active.job_type === "certification") {
         const button = document.querySelector("#run-certification");
         button.disabled = true;
