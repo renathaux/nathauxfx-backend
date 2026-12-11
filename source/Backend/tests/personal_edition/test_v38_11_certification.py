@@ -193,4 +193,17 @@ def test_ctrader_oauth_state_is_owner_bound_and_single_use(monkeypatch):
     )
     assert replay.status_code == 400
     assert "OAUTH_STATE_INVALID_OR_EXPIRED" in replay.text
+
+    from starlette.requests import Request
+    scope = {
+        "type": "http", "method": "GET", "path": "/ctrader/callback-debug",
+        "query_string": b"code=authorization-secret&state=oauth-secret",
+        "headers": [(b"host", b"staging.example.test"), (b"x-forwarded-proto", b"https")],
+        "scheme": "https", "server": ("staging.example.test", 443),
+        "client": ("127.0.0.1", 1), "root_path": "", "http_version": "1.1",
+    }
+    diagnostic = api.ctrader_callback_debug(Request(scope))
+    assert "authorization-secret" not in str(diagnostic)
+    assert "oauth-secret" not in str(diagnostic)
+    assert diagnostic["query_keys"] == ["code", "state"]
     oauth_state.clear()
