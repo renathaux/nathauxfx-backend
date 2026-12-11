@@ -106,9 +106,7 @@ def _run_certification_job(job_id: str):
     from personal_edition import certification, jobs
     if not jobs.claim(job_id):
         return
-    if not _RESEARCH_WORKER_SEMAPHORE.acquire(blocking=False):
-        jobs.fail(job_id, "RESEARCH_WORKER_BUSY")
-        return
+    _RESEARCH_WORKER_SEMAPHORE.acquire()
     try:
         report = certification.run_certification(
             progress=lambda value, stage: jobs.progress(job_id, value, stage)
@@ -134,9 +132,7 @@ def _run_replay_job(job_id: str, payload: dict):
     from personal_edition import jobs
     if not jobs.claim(job_id):
         return
-    if not _RESEARCH_WORKER_SEMAPHORE.acquire(blocking=False):
-        jobs.fail(job_id, "RESEARCH_WORKER_BUSY")
-        return
+    _RESEARCH_WORKER_SEMAPHORE.acquire()
     try:
         jobs.progress(job_id, 8, "validating_replay_window")
         result = _execute_personal_replay(payload, progress=lambda value, stage: jobs.progress(job_id, value, stage))
