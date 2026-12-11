@@ -160,6 +160,10 @@ def _commission_observation():
             "money_digits": detail.get("moneyDigits") or raw.get("moneyDigits"),
         })
     rates = [float(item["commission_per_unit"]) for item in observed if item.get("commission_per_unit") is not None]
+    net_by_scenario = {
+        name: ((item.get("summary") or {}).get("monetary") or {}).get("net_pnl")
+        for name, item in scenario_results.items()
+    }
     return {
         "available": bool(observed),
         "reason": None if observed else "no_recent_closed_deal_commission_observation",
@@ -439,6 +443,10 @@ def _run_symbol(symbol: str, broker: dict, quote: dict, progress=None, *, progre
         "gaps": {"5m": _gaps(frame5, 5), "15m": _gaps(frame15, 15)},
         "native_vs_derived": {
             "15m": _derived_timeframe_comparison(frame5, frame15, "15m"),
+        },
+        "cost_sensitivity": {
+            "net_pnl_by_scenario": net_by_scenario,
+            "scenarios_change_net": len({value for value in net_by_scenario.values() if value is not None}) > 1,
         },
         "scenarios": scenario_results,
     }
