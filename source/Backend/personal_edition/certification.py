@@ -1,4 +1,4 @@
-"""Owner-only, staging-only V38.11 certification runner.
+"""Owner-only, staging-only V38.12 execution mathematics certification runner.
 
 This module is deliberately separate from execution and broker order code.  It
 only reads the selected cTrader account, admitted historical candles, and the
