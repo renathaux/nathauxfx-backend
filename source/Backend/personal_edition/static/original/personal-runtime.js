@@ -26,7 +26,7 @@
   }
 
   function removeCommercialAccessUi() {
-    ['menuAccessRequestsBtn', 'accessRequestsModal', 'strategyLabBtn'].forEach(hide);
+    ['menuAccessRequestsBtn', 'accessRequestsModal'].forEach(hide);
     // The active strategy settings panel is intentionally retained: it is the
     // single owner-editable strategy, not the removed Strategy Studio.
   }

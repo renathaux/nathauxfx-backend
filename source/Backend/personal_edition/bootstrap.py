@@ -33,6 +33,8 @@ _ALLOWED_EXACT = {
     "/personal/health", "/personal/status", "/personal/accounts", "/personal/select-account", "/personal/strategy",
     "/personal/recovery-status", "/personal/recovery-authorize",
     "/personal/performance", "/personal/backtest",
+    "/personal/certification/status", "/personal/certification/run",
+    "/personal/certification/report/{report_id}", "/personal/certification/report-json/{report_id}",
     "/strategy-lab/replay",
     "/personal/manual-order", "/personal/close-trade", "/personal/modify-trade",
     "/personal/live-auto",

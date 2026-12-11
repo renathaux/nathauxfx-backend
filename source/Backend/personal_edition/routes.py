@@ -10,6 +10,7 @@ from typing import Literal
 
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Request, Query
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from personal_edition.auth import require_owner
@@ -27,6 +28,68 @@ _PERSONAL_PANEL_EVAL_ERROR = None
 _PERSONAL_PANEL_EVAL_TTL_SECONDS = 12.0
 _PERSONAL_PANEL_EVAL_THREAD = None
 _RESEARCH_MAX_HISTORY_DAYS = 1825
+
+
+def _require_staging_certification(request: Request, *, csrf: bool = False):
+    """Owner + explicit staging gate for the temporary certification control."""
+    require_owner(request, csrf=csrf)
+    from personal_edition import certification
+    if not certification.enabled():
+        raise HTTPException(status_code=404, detail="PERSONAL_CERTIFICATION_NOT_AVAILABLE")
+
+
+@router.get("/personal/certification/status")
+def personal_certification_status(request: Request):
+    _require_staging_certification(request)
+    from personal_edition import certification
+    report = certification.latest_report()
+    return {
+        "ok": True,
+        "enabled": True,
+        "staging_only": True,
+        "latest_report_id": report.get("report_id") if report else None,
+        "latest_status": report.get("certification_status") if report else None,
+        "report_sha256": report.get("report_sha256") if report else None,
+    }
+
+
+@router.post("/personal/certification/run")
+def personal_certification_run(request: Request):
+    """Run the bounded, read-only V38.11 certification from the dashboard."""
+    _require_staging_certification(request, csrf=True)
+    from personal_edition import certification
+    try:
+        return certification.run_certification()
+    except certification.CertificationUnavailable as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        # Do not expose broker payloads or credentials in a browser response.
+        raise HTTPException(status_code=503, detail=f"CERTIFICATION_FAILED: {type(exc).__name__}") from exc
+
+
+@router.get("/personal/certification/report/{report_id}")
+def personal_certification_report(report_id: str, request: Request):
+    _require_staging_certification(request)
+    from personal_edition import certification
+    report = certification.get_report(report_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="CERTIFICATION_REPORT_NOT_FOUND")
+    content = certification.html_report(report)
+    return Response(
+        content=content,
+        media_type="text/html",
+        headers={"Content-Disposition": f'attachment; filename="nathauxfx-v38.11-{report_id}.html"'},
+    )
+
+
+@router.get("/personal/certification/report-json/{report_id}")
+def personal_certification_report_json(report_id: str, request: Request):
+    _require_staging_certification(request)
+    from personal_edition import certification
+    report = certification.get_report(report_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="CERTIFICATION_REPORT_NOT_FOUND")
+    return report
 
 
 def _replay_execution_context(symbol, payload):

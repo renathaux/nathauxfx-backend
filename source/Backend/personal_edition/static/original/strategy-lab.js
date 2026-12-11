@@ -4,6 +4,8 @@
   // made the preserved replay page time out in Personal Edition staging.
   const backend = window.location.origin;
   const status = document.querySelector("#lab-status");
+  const certificationStatus = document.querySelector("#certification-status");
+  const certificationReport = document.querySelector("#certification-report");
   const summary = document.querySelector("#summary");
   const rows = document.querySelector("#trades");
   const startInput = document.querySelector("#start");
@@ -24,7 +26,12 @@
   };
   const authenticatedHeaders = () => {
     const token = String(sessionStorage.getItem("flowsignal_user_session_token") || "").trim();
-    return token ? { Authorization: `FlowSignalUser ${token}` } : {};
+    const csrf = String(sessionStorage.getItem("flowsignal_csrf_token") || "").trim();
+    const headers = token ? { Authorization: `FlowSignalUser ${token}` } : {};
+    // The Personal Edition auth layer also accepts its session cookie.  A
+    // state-changing certification request still requires the CSRF token.
+    if (csrf) headers["X-FlowSignal-CSRF"] = csrf;
+    return headers;
   };
 
   const toDateInput = value => {
@@ -142,6 +149,27 @@
     } catch (error) {
       status.textContent = error.message;
       rows.innerHTML = '<tr><td colspan="9">Replay unavailable.</td></tr>';
+    }
+  });
+
+  document.querySelector("#run-certification").addEventListener("click", async () => {
+    certificationStatus.textContent = "Running owner-authenticated read-only checks…";
+    certificationReport.hidden = true;
+    try {
+      const response = await fetch(`${backend}/personal/certification/run`, {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json", ...authenticatedHeaders() },
+        body: "{}",
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Certification failed");
+      const id = String(data.report_id || "");
+      if (!id) throw new Error("Certification returned no report id");
+      certificationStatus.textContent = `Completed: ${data.certification_status}. SHA-256 ${String(data.report_sha256 || "").slice(0, 16)}…`;
+      certificationReport.href = `${backend}/personal/certification/report/${encodeURIComponent(id)}`;
+      certificationReport.hidden = false;
+    } catch (error) {
+      certificationStatus.textContent = error.message;
     }
   });
 

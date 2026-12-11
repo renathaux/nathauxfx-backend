@@ -20,6 +20,13 @@
       <label>End<input id="end" type="date"></label>
       <button id="run-replay" type="button">Run Replay</button>
     </section>
+    <section class="lab-certification" aria-label="Execution certification">
+      <div><span class="eyebrow">STAGING ONLY</span><h2>V38.11 Execution Certification</h2>
+        <p>Owner-authenticated, read-only broker specification, replay and independent-oracle checks. Auto Trading and broker orders remain disabled.</p></div>
+      <button id="run-certification" type="button">Run Certification</button>
+      <a id="certification-report" hidden download>Download certification report</a>
+      <span id="certification-status" role="status">Not run.</span>
+    </section>
     <p id="lab-status" role="status">Loading admitted closed-candle history…</p>
     <section id="summary" class="lab-summary" aria-label="Replay summary"></section>
     <section class="lab-table-wrap">
@@ -30,6 +37,6 @@
     </section>
   </main>
   <script src="/apiClient.js"></script>
-  <script src="/strategy-lab.js?v=2"></script>
+  <script src="/strategy-lab.js?v=3"></script>
 </body>
 </html>

@@ -1087,6 +1087,7 @@ const menuFeedbackBtn = document.getElementById("menuFeedbackBtn");
 const menuAdminBtn = document.getElementById("menuAdminBtn");
 const menuViewBtn = document.getElementById("menuViewBtn");
 const menuStatsBtn = document.getElementById("menuStatsBtn");
+const strategyLabBtn = document.getElementById("strategyLabBtn");
 const menuAccessRequestsBtn = document.getElementById("menuAccessRequestsBtn");
 const accessRequestsModal = document.getElementById("accessRequestsModal");
 const closeAccessRequestsBtn = document.getElementById("closeAccessRequestsBtn");
@@ -14154,6 +14155,10 @@ menuHistoryBtn?.addEventListener("click", () => {
     behavior: "smooth",
     block: "center",
   });
+});
+
+strategyLabBtn?.addEventListener("click", () => {
+  window.location.href = "/strategy-lab.html";
 });
 
 menuSettingsBtn?.addEventListener("click", () => {
