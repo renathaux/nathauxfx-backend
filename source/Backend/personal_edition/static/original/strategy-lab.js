@@ -54,16 +54,33 @@
   }
 
   async function pollResearchJob(jobId, label, onUpdate, path = "personal/research/jobs") {
+    let transientFailures = 0;
     for (let attempt = 0; attempt < 1800; attempt += 1) {
-      const response = await authenticatedFetch(
-        `${backend}/${path}/${encodeURIComponent(jobId)}`,
-        { credentials: "include", cache: "no-store", headers: authenticatedHeaders() }
-      );
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.detail || `${label} status failed (HTTP ${response.status})`);
-      if (typeof onUpdate === "function") onUpdate(data);
-      if (data.status === "completed") return data.result || {};
-      if (data.status === "failed") throw new Error(data.error || `${label} failed`);
+      try {
+        const response = await authenticatedFetch(
+          `${backend}/${path}/${encodeURIComponent(jobId)}`,
+          {
+            credentials: "include", cache: "no-store", timeoutMs: 7000,
+            headers: authenticatedHeaders(),
+          }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+          if (!retryable) throw new Error(data.detail || `${label} status failed (HTTP ${response.status})`);
+          throw Object.assign(new Error(`${label} status temporarily unavailable (HTTP ${response.status})`), { retryable: true });
+        }
+        transientFailures = 0;
+        if (typeof onUpdate === "function") onUpdate(data);
+        if (data.status === "completed") return data.result || {};
+        if (data.status === "failed") throw new Error(data.error || `${label} failed`);
+      } catch (error) {
+        const retryable = error?.retryable || error?.name === "TimeoutError" || error?.name === "AbortError" || /network|fetch|timeout/i.test(String(error?.message || ""));
+        if (!retryable) throw error;
+        transientFailures += 1;
+        if (typeof onUpdate === "function") onUpdate({ status: "running", progress: null, stage: "status_retrying" });
+        await new Promise(resolve => setTimeout(resolve, Math.min(8000, 1000 * Math.max(1, transientFailures))));
+      }
       await new Promise(resolve => setTimeout(resolve, 2000));
     }
     throw new Error(`${label} did not finish within the polling window`);
@@ -145,6 +162,79 @@
     }
     if (end.getTime() > addCalendarYearsUtc(start, MAX_REPLAY_CALENDAR_YEARS).getTime()) {
       throw new Error(`replay range cannot exceed ${MAX_REPLAY_CALENDAR_YEARS} calendar years`);
+    }
+  }
+
+  function renderReplayResult(data) {
+    const replaySummary = data && data.summary ? data.summary : {};
+    const trades = Array.isArray(data && data.trades) ? data.trades : [];
+    summary.innerHTML = metrics.map(function (item) {
+      const label = item[0], key = item[1], suffix = item[2] || "";
+      const value = replaySummary[key];
+      const shown = key === "total_r" || key === "max_drawdown_r"
+        ? rValue(value)
+        : String(value == null ? "—" : value) + (value == null ? "" : suffix);
+      return "<div class=\"metric\"><span>" + label + "</span><strong>" + shown + "</strong></div>";
+    }).join("");
+    rows.innerHTML = trades.length ? trades.map(function (trade) {
+      return "<tr class=\"result-" + String(trade.result || "unknown").toLowerCase().replaceAll("_", "-") + "\">"
+        + "<td>" + new Date(trade.entry_timestamp).toLocaleString() + "</td><td>" + (trade.event_type || "") + "</td>"
+        + "<td>" + (trade.side || "") + "</td><td>" + price(trade.entry) + "</td><td>" + price(trade.sl) + "</td>"
+        + "<td>" + price(trade.tp1) + "</td><td>" + price(trade.tp2) + "</td><td>" + (trade.result || "") + "</td>"
+        + "<td>" + rValue(trade.r_result) + "</td></tr>";
+    }).join("") : "<tr><td colspan=\"9\">No simulated trades in this range.</td></tr>";
+    const counts = data && data.candle_counts ? data.candle_counts : {};
+    status.textContent = String(counts["15m"] || 0) + " M15 and " + String(counts["5m"] || 0)
+      + " M5 candles replayed. No broker execution.";
+  }
+
+  async function resumeExistingJobs() {
+    try {
+      const response = await authenticatedFetch(
+        backend + "/personal/research/jobs",
+        { credentials: "include", cache: "no-store", timeoutMs: 7000, headers: authenticatedHeaders() }
+      );
+      if (!response.ok) return;
+      const payload = await response.json().catch(function () { return {}; });
+      const active = (Array.isArray(payload.jobs) ? payload.jobs : [])
+        .find(function (job) { return ["queued", "running"].includes(job.status); });
+      if (!active) return;
+      if (active.job_type === "certification") {
+        const button = document.querySelector("#run-certification");
+        button.disabled = true;
+        certificationStatus.textContent = "Certification " + (active.progress || 0) + "% — " + (active.stage || "resuming") + "…";
+        try {
+          const data = await pollResearchJob(active.job_id, "Certification", function (update) {
+            certificationStatus.textContent = "Certification " + (update.progress || 0) + "% — " + (update.stage || "working") + "…";
+          }, "personal/certification/jobs");
+          const id = String(data.report_id || "");
+          if (id) {
+            certificationStatus.textContent = "Completed: " + data.certification_status + ". SHA-256 " + String(data.report_sha256 || "").slice(0, 16) + "…";
+            certificationReport.href = backend + "/personal/certification/report/" + encodeURIComponent(id);
+            certificationReport.hidden = false;
+          }
+        } catch (error) {
+          certificationStatus.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      } else if (active.job_type === "replay") {
+        const button = document.querySelector("#run-replay");
+        button.disabled = true;
+        status.textContent = "Replay " + (active.progress || 0) + "% — " + (active.stage || "resuming") + "…";
+        try {
+          const data = await pollResearchJob(active.job_id, "Replay", function (update) {
+            status.textContent = "Replay " + (update.progress || 0) + "% — " + (update.stage || "working") + "…";
+          });
+          renderReplayResult(data);
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      }
+    } catch (_) {
+      // A temporary listing failure must not disable the rest of Strategy Lab.
     }
   }
 
@@ -236,6 +326,7 @@
     historyBounds = null;
     status.textContent = `Replay history unavailable: ${error.message}`;
   });
+  resumeExistingJobs();
   document.querySelector("#symbol").addEventListener("change", () => {
     historyBounds = null;
     startInput.value = "";

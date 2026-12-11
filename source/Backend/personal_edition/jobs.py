@@ -137,6 +137,19 @@ def get(job_id: str, owner_id: str | None = None, *, engine=None):
     return _row_payload(row)
 
 
+def list_for_owner(owner_id: str, job_type: str | None = None, *, limit: int = 8, engine=None):
+    """Return recent owner-scoped jobs for refresh/recovery UI."""
+    limit = max(1, min(int(limit), 32))
+    with _engine(engine).begin() as connection:
+        query = select(jobs).where(jobs.c.owner_id == str(owner_id))
+        if job_type:
+            query = query.where(jobs.c.job_type == str(job_type))
+        rows = connection.execute(
+            query.order_by(jobs.c.created_at.desc()).limit(limit)
+        ).mappings().all()
+    return [_row_payload(row) for row in rows]
+
+
 def claim(job_id: str, *, engine=None) -> bool:
     now = _now()
     with _engine(engine).begin() as connection:

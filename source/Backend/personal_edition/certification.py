@@ -294,7 +294,7 @@ def _canonical_replay(result: dict):
     }
 
 
-def _run_symbol(symbol: str, broker: dict, quote: dict):
+def _run_symbol(symbol: str, broker: dict, quote: dict, progress=None, *, progress_start=25, progress_end=60):
     from services.strategy_lab import run_replay
 
     start, end, frame15, frame5, coverage = _archive_window(symbol)
@@ -309,14 +309,23 @@ def _run_symbol(symbol: str, broker: dict, quote: dict):
         "stress_quote_cost": {"spread_factor": 1.5, "commission_per_unit": 0.0},
     }
     scenario_results = {}
-    for name, cost in scenarios.items():
+    scenario_items = list(scenarios.items())
+    for scenario_index, (name, cost) in enumerate(scenario_items):
+        scenario_start = progress_start + int((progress_end - progress_start) * scenario_index / len(scenario_items))
+        scenario_end = progress_start + int((progress_end - progress_start) * (scenario_index + 1) / len(scenario_items))
+        if callable(progress):
+            progress(scenario_start, f"{symbol}_{name}_starting")
         settings = _settings_for_symbol(
             observation, quote, account,
             spread_factor=cost["spread_factor"],
             commission_per_unit=cost["commission_per_unit"],
         )
         first = run_replay(symbol, "baseline_v1", start, end, frames=(frame15, frame5), settings=settings)
+        if callable(progress):
+            progress(max(scenario_start, scenario_end - 2), f"{symbol}_{name}_first_replay_complete")
         second = run_replay(symbol, "baseline_v1", start, end, frames=(frame15, frame5), settings=settings)
+        if callable(progress):
+            progress(scenario_end, f"{symbol}_{name}_reproducibility_complete")
         first_hash, second_hash = _digest(_canonical_replay(first)), _digest(_canonical_replay(second))
         trades = first.get("trades") or []
         oracle_status = [str((trade.get("execution_oracle") or {}).get("status")) for trade in trades]
@@ -374,9 +383,16 @@ def run_certification(progress=None) -> dict:
     errors = {}
     for symbol in _SYMBOLS:
         if callable(progress):
-            progress(25 if symbol == "EURUSD" else 62, f"replay_{symbol}")
+            progress(25 if symbol == "EURUSD" else 62, f"replay_{symbol}_starting")
         try:
-            results[symbol] = _run_symbol(symbol, broker, quotes.get(symbol) or {})
+            if symbol == "EURUSD":
+                bounds = (25, 60)
+            else:
+                bounds = (62, 94)
+            results[symbol] = _run_symbol(
+                symbol, broker, quotes.get(symbol) or {}, progress,
+                progress_start=bounds[0], progress_end=bounds[1],
+            )
         except CertificationUnavailable as exc:
             errors[symbol] = str(exc)
         except Exception as exc:

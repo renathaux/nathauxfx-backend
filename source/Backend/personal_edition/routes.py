@@ -6,6 +6,8 @@ import threading
 import time
 import numbers
 import math
+import multiprocessing
+import sys
 from datetime import datetime, timezone, timedelta
 from typing import Literal
 
@@ -38,6 +40,11 @@ _RESEARCH_MAX_HISTORY_DAYS = 1830
 # owner-authenticated research job is admitted per process; repeated clicks
 # for one payload are deduplicated by the durable registry.
 _RESEARCH_WORKER_SEMAPHORE = threading.BoundedSemaphore(1)
+# Keep CPU-bound pandas replay work out of Uvicorn/AnyIO request threads.
+# Only one child is admitted per web instance; queued work remains durable in
+# Neon and is resumed after a restart.
+_RESEARCH_PROCESS_LOCK = threading.Lock()
+_RESEARCH_PROCESS = None
 
 
 def _same_origin(request: Request) -> str:
@@ -88,6 +95,16 @@ def _require_staging_certification(request: Request, *, csrf: bool = False):
 
 
 def _job_payload(job):
+    started = job.get("started_at")
+    finished = job.get("finished_at")
+    duration_seconds = None
+    try:
+        if started:
+            start_stamp = datetime.fromisoformat(str(started).replace("Z", "+00:00"))
+            end_stamp = datetime.fromisoformat(str(finished or datetime.now(timezone.utc)).replace("Z", "+00:00"))
+            duration_seconds = max(0.0, (end_stamp - start_stamp).total_seconds())
+    except (TypeError, ValueError):
+        duration_seconds = None
     return {
         "ok": True,
         "personal_edition": True,
@@ -98,6 +115,7 @@ def _job_payload(job):
         "stage": job.get("stage"),
         "result_id": job.get("result_id"),
         "error": job.get("error"),
+        "duration_seconds": duration_seconds,
         "result": job.get("result") if job.get("status") == "completed" else None,
     }
 
@@ -118,13 +136,84 @@ def _run_certification_job(job_id: str):
         _RESEARCH_WORKER_SEMAPHORE.release()
 
 
-def _start_job(owner_id: str, job_type: str, payload: dict, target):
+def _run_job_process(job_type: str, job_id: str, payload: dict):
+    """Child-process entrypoint; never handles an HTTP request."""
+    # Never reuse a SQLAlchemy connection inherited across fork.  The child
+    # creates its own Neon connections while the parent remains request-only.
+    if multiprocessing.current_process().name != "MainProcess":
+        try:
+            from db import engine as db_engine
+            db_engine.dispose()
+        except Exception:
+            pass
+        try:
+            from personal_edition import auth_store
+            auth_store.default_engine.dispose()
+        except Exception:
+            pass
+    if job_type == "certification":
+        _run_certification_job(job_id)
+    elif job_type == "replay":
+        _run_replay_job(job_id, payload)
+    else:
+        from personal_edition import jobs
+        jobs.fail(job_id, "UNKNOWN_RESEARCH_JOB_TYPE")
+
+
+def _reap_research_process(process):
+    global _RESEARCH_PROCESS
+    try:
+        process.join()
+    finally:
+        with _RESEARCH_PROCESS_LOCK:
+            if _RESEARCH_PROCESS is process:
+                _RESEARCH_PROCESS = None
+
+
+def _launch_research_process(job_type: str, job_id: str, payload: dict):
+    """Launch at most one bounded worker per Render web instance."""
+    global _RESEARCH_PROCESS
+    with _RESEARCH_PROCESS_LOCK:
+        if _RESEARCH_PROCESS is not None and _RESEARCH_PROCESS.is_alive():
+            return False
+        # TestClient fixtures monkeypatch the runner in-process.  Preserve
+        # those deterministic seams; real Render workers always use the
+        # child-process path below.
+        if "pytest" in sys.modules:
+            threading.Thread(
+                target=_run_job_process,
+                args=(str(job_type), str(job_id), payload or {}),
+                daemon=True,
+                name=f"personal-test-{job_type}-{str(job_id)[:8]}",
+            ).start()
+            return True
+        try:
+            context = multiprocessing.get_context("fork")
+        except ValueError:
+            context = multiprocessing.get_context("spawn")
+        process = context.Process(
+            target=_run_job_process,
+            args=(str(job_type), str(job_id), payload or {}),
+            name=f"personal-{job_type}-{str(job_id)[:8]}",
+            daemon=False,
+        )
+        process.start()
+        _RESEARCH_PROCESS = process
+        threading.Thread(
+            target=_reap_research_process,
+            args=(process,),
+            daemon=True,
+            name=f"personal-reap-{str(job_id)[:8]}",
+        ).start()
+        return True
+
+
+def _start_job(owner_id: str, job_type: str, payload: dict):
     from personal_edition import jobs
     jobs.ensure_table()
     job, created = jobs.create(owner_id, job_type, payload)
     if created:
-        threading.Thread(target=target, args=(job["job_id"], payload), daemon=True,
-                         name=f"personal-{job_type}-{job['job_id'][:8]}").start()
+        _launch_research_process(job_type, job["job_id"], payload)
     return job, created
 
 
@@ -166,19 +255,29 @@ def personal_certification_run(request: Request):
         user.id,
         "certification",
         {"scope": "v38.11", "symbols": ["EURUSD", "XAUUSD"]},
-        lambda job_id, _payload: _run_certification_job(job_id),
     )
     return JSONResponse(_job_payload(job), status_code=202)
 
 
 @router.get("/personal/certification/jobs/{job_id}")
 def personal_certification_job(job_id: str, request: Request):
-    _require_staging_certification(request)
+    user = _require_staging_certification(request)
     from personal_edition import jobs
-    job = jobs.get(job_id, owner_id=require_owner(request).id)
+    job = jobs.get(job_id, owner_id=user.id)
     if not job or job.get("job_type") != "certification":
         raise HTTPException(status_code=404, detail="CERTIFICATION_JOB_NOT_FOUND")
     return _job_payload(job)
+
+
+@router.get("/personal/research/jobs")
+def personal_research_jobs(request: Request, job_type: str | None = None):
+    """List recent owner jobs so a page refresh can resume polling."""
+    user = require_owner(request)
+    from personal_edition import jobs
+    return {
+        "ok": True,
+        "jobs": [_job_payload(job) for job in jobs.list_for_owner(user.id, job_type=job_type)],
+    }
 
 
 @router.get("/personal/research/jobs/{job_id}")
@@ -436,7 +535,6 @@ def personal_strategy_lab_replay(payload: dict, request: Request):
                       "start": start.isoformat(), "end": end.isoformat()}
         job, _created = _start_job(
             user.id, "replay", normalized,
-            lambda job_id, job_payload: _run_replay_job(job_id, job_payload),
         )
         return JSONResponse(_job_payload(job), status_code=202)
     except KeyError as exc:

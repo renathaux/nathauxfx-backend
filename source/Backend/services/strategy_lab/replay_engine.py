@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+import numpy as np
 import pandas as pd
 
 from services.strategy_settings_service import defaults, get_strategy_settings
@@ -82,7 +83,32 @@ def _oracle_spec(settings, symbol):
         return None, "invalid_broker_instrument_spec"
 
 
-def _attach_oracle_ledger(trade, frame5, settings, end, symbol):
+def _oracle_frame(frame5):
+    """Precompute immutable arrays used by every trade's oracle check.
+
+    The old implementation walked the complete M5 DataFrame with ``iterrows``
+    for every trade.  A 31-day archive therefore became O(trades*candles)
+    Python-object work and could monopolize the Render web process.  The
+    oracle semantics are unchanged; only the search is vectorized and the
+    timestamp bounds are made explicit.
+    """
+    index = pd.DatetimeIndex(frame5.index)
+    if index.tz is None:
+        index = index.tz_localize("UTC")
+    else:
+        index = index.tz_convert("UTC")
+    return {
+        "index": index,
+        # Pandas may store UTC indexes at microsecond resolution (rather than
+        # nanoseconds).  Normalize both index and bounds to the same explicit
+        # unit so searchsorted remains correct across pandas versions.
+        "ticks": index.to_numpy(dtype="datetime64[us]").astype("int64"),
+        "high": frame5["High"].to_numpy(dtype=float, copy=False),
+        "low": frame5["Low"].to_numpy(dtype=float, copy=False),
+    }
+
+
+def _attach_oracle_ledger(trade, frame5, settings, end, symbol, *, oracle_frame=None):
     """Attach an independent planned-fill/first-touch ledger to a trade.
 
     The production-parity resolver remains the strategy result.  The oracle is
@@ -137,19 +163,44 @@ def _attach_oracle_ledger(trade, frame5, settings, end, symbol):
                 "planned_rr": fill.planned_reward / fill.risk_amount,
             },
         })
+        oracle_frame = oracle_frame or _oracle_frame(frame5)
         entry_time = pd.Timestamp(trade["entry_timestamp"])
-        for timestamp, candle in frame5.iterrows():
-            close_time = timestamp + pd.Timedelta(minutes=5)
-            if close_time <= entry_time or close_time > end:
-                continue
-            outcome = resolve_ohlc_candle(fill, {
-                "high": candle.High, "low": candle.Low,
-            })
-            if outcome["result"] != "OPEN":
-                status["first_touch"] = {
-                    "timestamp": close_time.isoformat(), **outcome,
-                }
-                break
+        if entry_time.tzinfo is None:
+            entry_time = entry_time.tz_localize("UTC")
+        else:
+            entry_time = entry_time.tz_convert("UTC")
+        end_stamp = _utc(end)
+        # Existing semantics consider a candle only when its close is after
+        # entry and no later than the replay end.  ``side='right'`` excludes a
+        # candle whose close is exactly the entry timestamp and includes one
+        # whose close is exactly the end timestamp.
+        start_tick = np.datetime64((entry_time - pd.Timedelta(minutes=5)).to_datetime64(), "us").astype("int64")
+        end_tick = np.datetime64((end_stamp - pd.Timedelta(minutes=5)).to_datetime64(), "us").astype("int64")
+        start = int(np.searchsorted(oracle_frame["ticks"], start_tick, side="right"))
+        stop = int(np.searchsorted(oracle_frame["ticks"], end_tick, side="right"))
+        if stop > start:
+            highs = oracle_frame["high"][start:stop]
+            lows = oracle_frame["low"][start:stop]
+            if fill.side == "BUY":
+                stop_hit = lows <= fill.stop
+                target_hit = highs >= fill.target
+            else:
+                stop_hit = highs >= fill.stop
+                target_hit = lows <= fill.target
+            hit = stop_hit | target_hit
+            positions = np.flatnonzero(hit)
+            if positions.size:
+                offset = int(positions[0])
+                first_index = start + offset
+                both = bool(stop_hit[offset] and target_hit[offset])
+                if both:
+                    outcome = {"result": "AMBIGUOUS_INTRABAR", "exit_price": None, "realized_r": None}
+                elif bool(target_hit[offset]):
+                    outcome = {"result": "TP", "exit_price": fill.target, "realized_r": 1.0}
+                else:
+                    outcome = {"result": "SL", "exit_price": fill.stop, "realized_r": -1.0}
+                close_time = oracle_frame["index"][first_index] + pd.Timedelta(minutes=5)
+                status["first_touch"] = {"timestamp": close_time.isoformat(), **outcome}
     except (TypeError, ValueError, KeyError) as exc:
         status.update({"status": "unavailable", "reason": f"oracle_input_invalid:{type(exc).__name__}"})
     trade["execution_oracle"] = status
@@ -319,6 +370,7 @@ def run_replay(symbol, strategy, start, end=None, *, session_factory=None, frame
         "skipped_previous_position_close_freshness",
     )}
     events, trades, trace, active, previous_close = [], [], [], None, None
+    oracle_frame = _oracle_frame(frame5)
     for event, timestamp, prefix, side, leg, structure_ok, exception in strategy_candidates(
         frame15, frame5, start, end, settings
     ):
@@ -364,7 +416,7 @@ def run_replay(symbol, strategy, start, end=None, *, session_factory=None, frame
             continue
         active = trade
         strategy_resolve_trade(active, frame5, end)
-        _attach_oracle_ledger(active, frame5, settings, end, symbol)
+        _attach_oracle_ledger(active, frame5, settings, end, symbol, oracle_frame=oracle_frame)
         trades.append(active)
         trace.append(event_trace)
 

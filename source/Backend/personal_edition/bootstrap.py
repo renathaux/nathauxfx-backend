@@ -34,7 +34,7 @@ _ALLOWED_EXACT = {
     "/personal/recovery-status", "/personal/recovery-authorize",
     "/personal/performance", "/personal/backtest",
     "/personal/certification/status", "/personal/certification/run",
-    "/personal/certification/jobs/{job_id}", "/personal/research/jobs/{job_id}",
+    "/personal/certification/jobs/{job_id}", "/personal/research/jobs", "/personal/research/jobs/{job_id}",
     "/personal/certification/report/{report_id}", "/personal/certification/report-json/{report_id}",
     "/strategy-lab/replay",
     "/personal/manual-order", "/personal/close-trade", "/personal/modify-trade",
@@ -108,18 +108,12 @@ def _resume_research_jobs() -> None:
         from personal_edition import jobs, routes
         jobs.ensure_table()
         for job in jobs.resume_candidates():
-            target = {
-                "certification": lambda job_id, _payload: routes._run_certification_job(job_id),
-                "replay": routes._run_replay_job,
-            }.get(job.get("job_type"))
-            if target is None:
+            if job.get("job_type") not in {"certification", "replay"}:
                 jobs.fail(job["job_id"], "UNKNOWN_RESEARCH_JOB_TYPE")
                 continue
-            import threading
-            threading.Thread(
-                target=target, args=(job["job_id"], job.get("payload") or {}),
-                daemon=True, name=f"personal-resume-{job['job_id'][:8]}",
-            ).start()
+            routes._launch_research_process(
+                job.get("job_type"), job["job_id"], job.get("payload") or {}
+            )
     except Exception as exc:
         # A missing migration must not make the owner dashboard unavailable;
         # startup_recovery will apply it before the next process restart.
