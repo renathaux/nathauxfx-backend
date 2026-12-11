@@ -16,6 +16,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pandas as pd
 
@@ -71,6 +72,24 @@ def _json_safe(value):
 def _digest(value) -> str:
     material = json.dumps(_json_safe(value), sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _source_hashes():
+    """Hash the exact execution modules used by this certification build."""
+    root = Path(__file__).resolve().parents[1]
+    paths = {
+        "certification": Path(__file__).resolve(),
+        "replay_engine": root / "services" / "strategy_lab" / "replay_engine.py",
+        "execution_oracle": root / "services" / "strategy_lab" / "execution_oracle.py",
+        "baseline_v1": root / "services" / "strategy_lab" / "baseline_v1.py",
+    }
+    result = {}
+    for name, path in paths.items():
+        try:
+            result[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            result[name] = None
+    return result
 
 
 def _timestamp(value) -> pd.Timestamp:
@@ -160,10 +179,6 @@ def _commission_observation():
             "money_digits": detail.get("moneyDigits") or raw.get("moneyDigits"),
         })
     rates = [float(item["commission_per_unit"]) for item in observed if item.get("commission_per_unit") is not None]
-    net_by_scenario = {
-        name: ((item.get("summary") or {}).get("monetary") or {}).get("net_pnl")
-        for name, item in scenario_results.items()
-    }
     return {
         "available": bool(observed),
         "reason": None if observed else "no_recent_closed_deal_commission_observation",
@@ -436,6 +451,10 @@ def _run_symbol(symbol: str, broker: dict, quote: dict, progress=None, *, progre
                 "reconciliation_mismatch_count": sum(bool(item and not item.get("matches")) for item in reconciliations),
             },
         }
+    net_by_scenario = {
+        name: ((item.get("summary") or {}).get("monetary") or {}).get("net_pnl")
+        for name, item in scenario_results.items()
+    }
     return {
         "symbol": symbol,
         "window": {"start": start.isoformat(), "end": end.isoformat(), "days": (end - start).total_seconds() / 86400.0},
@@ -539,6 +558,7 @@ def run_certification(progress=None) -> dict:
             "account_balance_verified": account_complete,
             "historical_execution_costs_verified": historical_execution_costs_verified,
             "no_order_submission_path": True,
+            "execution_source_sha256": _source_hashes(),
         },
     }
     if callable(progress):
