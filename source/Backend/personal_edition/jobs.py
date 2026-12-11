@@ -69,7 +69,7 @@ def ensure_table(*, engine=None):
     metadata.create_all(_engine(engine), tables=[jobs], checkfirst=True)
 
 
-def _row_payload(row):
+def _row_payload(row, *, include_result: bool = True):
     if not row:
         return None
     data = dict(row)
@@ -80,10 +80,14 @@ def _row_payload(row):
         data["payload"] = json.loads(data.pop("payload_json") or "{}")
     except (TypeError, ValueError):
         data["payload"] = {}
-    try:
-        data["result"] = json.loads(data.pop("result_json")) if data.get("result_json") else None
-    except (TypeError, ValueError):
+    if include_result:
+        try:
+            data["result"] = json.loads(data.pop("result_json")) if data.get("result_json") else None
+        except (TypeError, ValueError):
+            data["result"] = None
+    else:
         data["result"] = None
+        data.pop("result_json", None)
     data.pop("result_json", None)
     return data
 
@@ -128,16 +132,16 @@ def create(owner_id: str, job_type: str, payload: dict, *, engine=None):
     return _row_payload(values), True
 
 
-def get(job_id: str, owner_id: str | None = None, *, engine=None):
+def get(job_id: str, owner_id: str | None = None, *, engine=None, include_result: bool = True):
     with _engine(engine).begin() as connection:
         query = select(jobs).where(jobs.c.job_id == str(job_id))
         if owner_id is not None:
             query = query.where(jobs.c.owner_id == str(owner_id))
         row = connection.execute(query).mappings().first()
-    return _row_payload(row)
+    return _row_payload(row, include_result=include_result)
 
 
-def list_for_owner(owner_id: str, job_type: str | None = None, *, limit: int = 8, engine=None):
+def list_for_owner(owner_id: str, job_type: str | None = None, *, limit: int = 8, engine=None, include_result: bool = True):
     """Return recent owner-scoped jobs for refresh/recovery UI."""
     limit = max(1, min(int(limit), 32))
     with _engine(engine).begin() as connection:
@@ -147,7 +151,17 @@ def list_for_owner(owner_id: str, job_type: str | None = None, *, limit: int = 8
         rows = connection.execute(
             query.order_by(jobs.c.created_at.desc()).limit(limit)
         ).mappings().all()
-    return [_row_payload(row) for row in rows]
+    return [_row_payload(row, include_result=include_result) for row in rows]
+
+
+def latest_job(job_type: str, *, engine=None):
+    """Return compact metadata without parsing a potentially large result."""
+    with _engine(engine).begin() as connection:
+        row = connection.execute(
+            select(jobs).where(jobs.c.job_type == str(job_type))
+            .order_by(jobs.c.created_at.desc()).limit(1)
+        ).mappings().first()
+    return _row_payload(row, include_result=False)
 
 
 def claim(job_id: str, *, engine=None) -> bool:

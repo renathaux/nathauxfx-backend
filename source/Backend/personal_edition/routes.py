@@ -248,8 +248,8 @@ def _run_replay_job(job_id: str, payload: dict):
 @router.get("/personal/certification/status")
 def personal_certification_status(request: Request):
     _require_staging_certification(request)
-    from personal_edition import certification
-    report = certification.latest_report()
+    from personal_edition import certification, jobs
+    latest = jobs.latest_job("certification") or {}
     identity = certification.certification_identity()
     return {
         "ok": True,
@@ -259,9 +259,9 @@ def personal_certification_status(request: Request):
         "execution_engine_version": identity.get("execution_engine_version"),
         "execution_source_sha256": identity.get("execution_source_sha256"),
         "configuration_sha256": identity.get("configuration_sha256"),
-        "latest_report_id": report.get("report_id") if report else None,
-        "latest_status": report.get("certification_status") if report else None,
-        "report_sha256": report.get("report_sha256") if report else None,
+        "latest_report_id": latest.get("result_id"),
+        "latest_status": latest.get("status"),
+        "report_sha256": None,
     }
 
 
@@ -289,7 +289,7 @@ def personal_certification_run(request: Request):
 def personal_certification_job(job_id: str, request: Request):
     user = _require_staging_certification(request)
     from personal_edition import jobs
-    job = jobs.get(job_id, owner_id=user.id)
+    job = jobs.get(job_id, owner_id=user.id, include_result=False)
     if not job or job.get("job_type") != "certification":
         raise HTTPException(status_code=404, detail="CERTIFICATION_JOB_NOT_FOUND")
     return _job_payload(job)
@@ -302,7 +302,7 @@ def personal_research_jobs(request: Request, job_type: str | None = None):
     from personal_edition import jobs
     return {
         "ok": True,
-        "jobs": [_job_payload(job) for job in jobs.list_for_owner(user.id, job_type=job_type)],
+        "jobs": [_job_payload(job) for job in jobs.list_for_owner(user.id, job_type=job_type, include_result=False)],
     }
 
 
@@ -310,9 +310,11 @@ def personal_research_jobs(request: Request, job_type: str | None = None):
 def personal_research_job(job_id: str, request: Request):
     user = require_owner(request)
     from personal_edition import jobs
-    job = jobs.get(job_id, owner_id=user.id)
+    job = jobs.get(job_id, owner_id=user.id, include_result=False)
     if not job:
         raise HTTPException(status_code=404, detail="RESEARCH_JOB_NOT_FOUND")
+    if job.get("status") == "completed" and job.get("job_type") == "replay":
+        job = jobs.get(job_id, owner_id=user.id, include_result=True) or job
     return _job_payload(job)
 
 

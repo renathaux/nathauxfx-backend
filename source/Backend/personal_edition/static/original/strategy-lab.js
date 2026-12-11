@@ -73,7 +73,7 @@
         }
         transientFailures = 0;
         if (typeof onUpdate === "function") onUpdate(data);
-        if (data.status === "completed") return data.result || {};
+        if (data.status === "completed") return data.result || data;
         if (data.status === "failed") throw new Error(data.error || `${label} failed`);
       } catch (error) {
         const retryable = error?.retryable || error?.name === "TimeoutError" || error?.name === "AbortError" || /network|fetch|timeout/i.test(String(error?.message || ""));
@@ -202,17 +202,16 @@
         .find(function (job) { return ["queued", "running"].includes(job.status); });
       if (!active) {
         const completed = jobs.find(function (job) { return job.status === "completed"; });
-        if (!completed || !completed.result) return;
+        if (!completed || (!completed.result && !completed.result_id)) return;
         if (completed.job_type === "certification") {
-          const report = completed.result;
+          const report = completed.result || {};
           const id = String(report.report_id || completed.result_id || "");
-          certificationStatus.textContent = "Completed: " + (report.certification_status || "CONDITIONAL")
-            + ". SHA-256 " + String(report.report_sha256 || "").slice(0, 16) + "…";
+          certificationStatus.textContent = "Completed. Report " + (id || "available") + ".";
           if (id) {
             certificationReport.href = backend + "/personal/certification/report/" + encodeURIComponent(id);
             certificationReport.hidden = false;
           }
-        } else if (completed.job_type === "replay") {
+        } else if (completed.job_type === "replay" && completed.result) {
           renderReplayResult(completed.result);
         }
         return;
@@ -225,9 +224,9 @@
           const data = await pollResearchJob(active.job_id, "Certification", function (update) {
             certificationStatus.textContent = "Certification " + (update.progress || 0) + "% — " + (update.stage || "working") + "…";
           }, "personal/certification/jobs");
-          const id = String(data.report_id || "");
+          const id = String(data.report_id || data.result_id || "");
           if (id) {
-            certificationStatus.textContent = "Completed: " + data.certification_status + ". SHA-256 " + String(data.report_sha256 || "").slice(0, 16) + "…";
+            certificationStatus.textContent = "Completed. Report " + id + ".";
             certificationReport.href = backend + "/personal/certification/report/" + encodeURIComponent(id);
             certificationReport.hidden = false;
           }
