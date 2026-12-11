@@ -250,10 +250,15 @@ def personal_certification_status(request: Request):
     _require_staging_certification(request)
     from personal_edition import certification
     report = certification.latest_report()
+    identity = certification.certification_identity()
     return {
         "ok": True,
         "enabled": True,
         "staging_only": True,
+        "certification_version": "v38.13-local-research-v1",
+        "execution_engine_version": identity.get("execution_engine_version"),
+        "execution_source_sha256": identity.get("execution_source_sha256"),
+        "configuration_sha256": identity.get("configuration_sha256"),
         "latest_report_id": report.get("report_id") if report else None,
         "latest_status": report.get("certification_status") if report else None,
         "report_sha256": report.get("report_sha256") if report else None,

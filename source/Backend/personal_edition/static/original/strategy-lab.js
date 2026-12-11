@@ -6,6 +6,7 @@
   const status = document.querySelector("#lab-status");
   const certificationStatus = document.querySelector("#certification-status");
   const certificationReport = document.querySelector("#certification-report");
+  const certificationTitle = document.querySelector("#certification-title");
   const summary = document.querySelector("#summary");
   const rows = document.querySelector("#trades");
   const startInput = document.querySelector("#start");
@@ -255,6 +256,24 @@
     }
   }
 
+  async function refreshCertificationVersion() {
+    try {
+      const response = await authenticatedFetch(
+        `${backend}/personal/certification/status`,
+        { credentials: "include", cache: "no-store", timeoutMs: 7000, headers: authenticatedHeaders() }
+      );
+      if (!response.ok) return;
+      const data = await response.json().catch(() => ({}));
+      const engine = String(data.execution_engine_version || "").trim();
+      const runner = String(data.certification_version || "").trim();
+      if (certificationTitle && engine) {
+        certificationTitle.textContent = `${engine} (${runner || "staging"})`;
+      }
+    } catch (_) {
+      // A version-label failure must never disable replay or certification.
+    }
+  }
+
   document.querySelector("#run-replay").addEventListener("click", async () => {
     const button = document.querySelector("#run-replay");
     button.disabled = true;
@@ -344,6 +363,7 @@
     status.textContent = `Replay history unavailable: ${error.message}`;
   });
   resumeExistingJobs();
+  refreshCertificationVersion();
   document.querySelector("#symbol").addEventListener("change", () => {
     historyBounds = null;
     startInput.value = "";

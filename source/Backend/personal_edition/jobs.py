@@ -160,6 +160,27 @@ def claim(job_id: str, *, engine=None) -> bool:
     return bool(result.rowcount)
 
 
+def resume_stopped_local(job_id: str, *, engine=None) -> bool:
+    """Reopen only the Render-OOM stop marker for the approved Mac runner.
+
+    This is intentionally narrower than a general retry: a local runner may
+    resume the exact owner job that was stopped after Render's memory kill,
+    while queued/running/completed jobs and all other failure reasons remain
+    untouched.
+    """
+    now = _now()
+    with _engine(engine).begin() as connection:
+        result = connection.execute(
+            update(jobs).where(and_(
+                jobs.c.job_id == str(job_id),
+                jobs.c.status == "failed",
+                jobs.c.stage == "stopped_render_oom",
+            )).values(status="running", started_at=now, updated_at=now,
+                      finished_at=None, stage="local_runner_starting", error=None)
+        )
+    return bool(result.rowcount)
+
+
 def progress(job_id: str, value: int, stage: str, *, engine=None):
     with _engine(engine).begin() as connection:
         connection.execute(update(jobs).where(jobs.c.job_id == str(job_id)).values(
