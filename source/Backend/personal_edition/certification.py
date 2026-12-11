@@ -350,7 +350,7 @@ def _run_symbol(symbol: str, broker: dict, quote: dict):
     }
 
 
-def run_certification() -> dict:
+def run_certification(progress=None) -> dict:
     if not enabled():
         raise CertificationUnavailable("staging certification control is disabled")
     # The certification surface is read-only.  Refuse to run if a caller has
@@ -363,12 +363,18 @@ def run_certification() -> dict:
         raise
     except Exception:
         pass
+    if callable(progress):
+        progress(8, "broker_observations")
     broker = _broker_observations()
+    if callable(progress):
+        progress(18, "fresh_quotes_and_commission")
     quotes = _quote_observations()
     commission = _commission_observation()
     results = {}
     errors = {}
     for symbol in _SYMBOLS:
+        if callable(progress):
+            progress(25 if symbol == "EURUSD" else 62, f"replay_{symbol}")
         try:
             results[symbol] = _run_symbol(symbol, broker, quotes.get(symbol) or {})
         except CertificationUnavailable as exc:
@@ -425,6 +431,8 @@ def run_certification() -> dict:
             "no_order_submission_path": True,
         },
     }
+    if callable(progress):
+        progress(94, "finalizing_report")
     report = _json_safe(report)
     report["report_sha256"] = _digest(report)
     report["report_id"] = report["report_id"]
@@ -437,14 +445,27 @@ def run_certification() -> dict:
 
 def latest_report():
     with _REPORT_LOCK:
-        if not _REPORTS:
-            return None
-        return next(reversed(_REPORTS.values()))
+        report = next(reversed(_REPORTS.values())) if _REPORTS else None
+    if report is not None:
+        return report
+    try:
+        from personal_edition.jobs import latest_result
+        return latest_result("certification")
+    except Exception:
+        return None
 
 
 def get_report(report_id: str):
     with _REPORT_LOCK:
-        return _REPORTS.get(str(report_id))
+        report = _REPORTS.get(str(report_id))
+    if report is not None:
+        return report
+    try:
+        from personal_edition.jobs import find_result
+        row = find_result(str(report_id))
+        return (row or {}).get("result")
+    except Exception:
+        return None
 
 
 def html_report(report: dict) -> str:

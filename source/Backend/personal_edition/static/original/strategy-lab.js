@@ -10,7 +10,7 @@
   const rows = document.querySelector("#trades");
   const startInput = document.querySelector("#start");
   const endInput = document.querySelector("#end");
-  const MAX_REPLAY_DAYS = 1825;
+  const MAX_REPLAY_CALENDAR_YEARS = 5;
   let historyBounds = null;
   const metrics = [
     ["Trades", "total_simulated_trades"], ["Full wins", "full_tp2_wins"],
@@ -46,6 +46,28 @@
   };
   const authenticatedFetch = (input, init) =>
     window.FlowSignalApi?.fetch ? window.FlowSignalApi.fetch(input, init) : window.fetch(input, init);
+
+  function addCalendarYearsUtc(date, years) {
+    const result = new Date(date.getTime());
+    result.setUTCFullYear(result.getUTCFullYear() + years);
+    return result;
+  }
+
+  async function pollResearchJob(jobId, label, onUpdate, path = "personal/research/jobs") {
+    for (let attempt = 0; attempt < 1800; attempt += 1) {
+      const response = await authenticatedFetch(
+        `${backend}/${path}/${encodeURIComponent(jobId)}`,
+        { credentials: "include", cache: "no-store", headers: authenticatedHeaders() }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || `${label} status failed (HTTP ${response.status})`);
+      if (typeof onUpdate === "function") onUpdate(data);
+      if (data.status === "completed") return data.result || {};
+      if (data.status === "failed") throw new Error(data.error || `${label} failed`);
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+    throw new Error(`${label} did not finish within the polling window`);
+  }
 
   const toDateInput = value => {
     const date = new Date(value);
@@ -121,13 +143,15 @@
     if (start.getTime() < historyBounds.first || end.getTime() > historyBounds.last + 24 * 3600 * 1000) {
       throw new Error(`range must be inside admitted ${document.querySelector("#symbol").value} history (${toDateInput(historyBounds.first)}–${toDateInput(historyBounds.last)})`);
     }
-    if ((end - start) / 86400000 > MAX_REPLAY_DAYS) {
-      throw new Error(`replay range cannot exceed ${MAX_REPLAY_DAYS} days`);
+    if (end.getTime() > addCalendarYearsUtc(start, MAX_REPLAY_CALENDAR_YEARS).getTime()) {
+      throw new Error(`replay range cannot exceed ${MAX_REPLAY_CALENDAR_YEARS} calendar years`);
     }
   }
 
   document.querySelector("#run-replay").addEventListener("click", async () => {
-    status.textContent = "Running deterministic replay…";
+    const button = document.querySelector("#run-replay");
+    button.disabled = true;
+    status.textContent = "Queueing deterministic replay…";
     rows.innerHTML = '<tr><td colspan="9">Loading…</td></tr>';
     try {
       validateReplayRange();
@@ -141,8 +165,14 @@
           end: `${endInput.value}T23:59:59Z`,
         }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "Replay failed");
+      const queued = await response.json();
+      if (!response.ok) throw new Error(queued.detail || "Replay failed");
+      if (!queued.job_id) throw new Error("Replay returned no job id");
+      const data = await pollResearchJob(
+        queued.job_id,
+        "Replay",
+        update => { status.textContent = `Replay ${update.progress || 0}% — ${update.stage || "working"}…`; }
+      );
       const replaySummary = data?.summary || {};
       const trades = Array.isArray(data?.trades) ? data.trades : [];
       summary.innerHTML = metrics.map(([label, key, suffix=""]) => {
@@ -162,11 +192,15 @@
     } catch (error) {
       status.textContent = error.message;
       rows.innerHTML = '<tr><td colspan="9">Replay unavailable.</td></tr>';
+    } finally {
+      button.disabled = false;
     }
   });
 
   document.querySelector("#run-certification").addEventListener("click", async () => {
-    certificationStatus.textContent = "Running owner-authenticated read-only checks…";
+    const button = document.querySelector("#run-certification");
+    button.disabled = true;
+    certificationStatus.textContent = "Queueing owner-authenticated read-only checks…";
     certificationReport.hidden = true;
     try {
       // Refresh the authoritative session first.  This repopulates the CSRF
@@ -177,8 +211,15 @@
         headers: { "Content-Type": "application/json", ...authenticatedHeaders() },
         body: "{}",
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "Certification failed");
+      const queued = await response.json();
+      if (!response.ok) throw new Error(queued.detail || "Certification failed");
+      if (!queued.job_id) throw new Error("Certification returned no job id");
+      const data = await pollResearchJob(
+        queued.job_id,
+        "Certification",
+        update => { certificationStatus.textContent = `Certification ${update.progress || 0}% — ${update.stage || "working"}…`; },
+        "personal/certification/jobs"
+      );
       const id = String(data.report_id || "");
       if (!id) throw new Error("Certification returned no report id");
       certificationStatus.textContent = `Completed: ${data.certification_status}. SHA-256 ${String(data.report_sha256 || "").slice(0, 16)}…`;
@@ -186,6 +227,8 @@
       certificationReport.hidden = false;
     } catch (error) {
       certificationStatus.textContent = error.message;
+    } finally {
+      button.disabled = false;
     }
   });
 

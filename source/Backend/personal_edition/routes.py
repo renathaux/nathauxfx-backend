@@ -11,7 +11,7 @@ from typing import Literal
 
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Request, Query
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from personal_edition.auth import require_owner
@@ -30,7 +30,14 @@ _PERSONAL_PANEL_EVAL_AT = 0.0
 _PERSONAL_PANEL_EVAL_ERROR = None
 _PERSONAL_PANEL_EVAL_TTL_SECONDS = 12.0
 _PERSONAL_PANEL_EVAL_THREAD = None
-_RESEARCH_MAX_HISTORY_DAYS = 1825
+# A five-calendar-year window can contain two leap days depending on its
+# endpoints.  The API remains bounded, but does not reject a valid calendar
+# window merely because it is 1,826 or 1,827 elapsed days.
+_RESEARCH_MAX_HISTORY_DAYS = 1830
+# Render's free instance has a bounded memory budget. Only one heavy
+# owner-authenticated research job is admitted per process; repeated clicks
+# for one payload are deduplicated by the durable registry.
+_RESEARCH_WORKER_SEMAPHORE = threading.BoundedSemaphore(1)
 
 
 def _same_origin(request: Request) -> str:
@@ -73,10 +80,71 @@ def _oauth_error_response(request: Request, reason: str):
 
 def _require_staging_certification(request: Request, *, csrf: bool = False):
     """Owner + explicit staging gate for the temporary certification control."""
-    require_owner(request, csrf=csrf)
+    user = require_owner(request, csrf=csrf)
     from personal_edition import certification
     if not certification.enabled():
         raise HTTPException(status_code=404, detail="PERSONAL_CERTIFICATION_NOT_AVAILABLE")
+    return user
+
+
+def _job_payload(job):
+    return {
+        "ok": True,
+        "personal_edition": True,
+        "job_id": job.get("job_id"),
+        "job_type": job.get("job_type"),
+        "status": job.get("status"),
+        "progress": int(job.get("progress") or 0),
+        "stage": job.get("stage"),
+        "result_id": job.get("result_id"),
+        "error": job.get("error"),
+        "result": job.get("result") if job.get("status") == "completed" else None,
+    }
+
+
+def _run_certification_job(job_id: str):
+    from personal_edition import certification, jobs
+    if not jobs.claim(job_id):
+        return
+    if not _RESEARCH_WORKER_SEMAPHORE.acquire(blocking=False):
+        jobs.fail(job_id, "RESEARCH_WORKER_BUSY")
+        return
+    try:
+        report = certification.run_certification(
+            progress=lambda value, stage: jobs.progress(job_id, value, stage)
+        )
+        jobs.complete(job_id, _personal_json_safe(report), result_id=report.get("report_id"))
+    except Exception as exc:
+        jobs.fail(job_id, f"{type(exc).__name__}: {exc}")
+    finally:
+        _RESEARCH_WORKER_SEMAPHORE.release()
+
+
+def _start_job(owner_id: str, job_type: str, payload: dict, target):
+    from personal_edition import jobs
+    jobs.ensure_table()
+    job, created = jobs.create(owner_id, job_type, payload)
+    if created:
+        threading.Thread(target=target, args=(job["job_id"], payload), daemon=True,
+                         name=f"personal-{job_type}-{job['job_id'][:8]}").start()
+    return job, created
+
+
+def _run_replay_job(job_id: str, payload: dict):
+    from personal_edition import jobs
+    if not jobs.claim(job_id):
+        return
+    if not _RESEARCH_WORKER_SEMAPHORE.acquire(blocking=False):
+        jobs.fail(job_id, "RESEARCH_WORKER_BUSY")
+        return
+    try:
+        jobs.progress(job_id, 8, "validating_replay_window")
+        result = _execute_personal_replay(payload, progress=lambda value, stage: jobs.progress(job_id, value, stage))
+        jobs.complete(job_id, _personal_json_safe(result))
+    except Exception as exc:
+        jobs.fail(job_id, f"{type(exc).__name__}: {exc}")
+    finally:
+        _RESEARCH_WORKER_SEMAPHORE.release()
 
 
 @router.get("/personal/certification/status")
@@ -97,15 +165,34 @@ def personal_certification_status(request: Request):
 @router.post("/personal/certification/run")
 def personal_certification_run(request: Request):
     """Run the bounded, read-only V38.11 certification from the dashboard."""
-    _require_staging_certification(request, csrf=True)
-    from personal_edition import certification
-    try:
-        return certification.run_certification()
-    except certification.CertificationUnavailable as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except Exception as exc:
-        # Do not expose broker payloads or credentials in a browser response.
-        raise HTTPException(status_code=503, detail=f"CERTIFICATION_FAILED: {type(exc).__name__}") from exc
+    user = _require_staging_certification(request, csrf=True)
+    job, _created = _start_job(
+        user.id,
+        "certification",
+        {"scope": "v38.11", "symbols": ["EURUSD", "XAUUSD"]},
+        lambda job_id, _payload: _run_certification_job(job_id),
+    )
+    return JSONResponse(_job_payload(job), status_code=202)
+
+
+@router.get("/personal/certification/jobs/{job_id}")
+def personal_certification_job(job_id: str, request: Request):
+    _require_staging_certification(request)
+    from personal_edition import jobs
+    job = jobs.get(job_id, owner_id=require_owner(request).id)
+    if not job or job.get("job_type") != "certification":
+        raise HTTPException(status_code=404, detail="CERTIFICATION_JOB_NOT_FOUND")
+    return _job_payload(job)
+
+
+@router.get("/personal/research/jobs/{job_id}")
+def personal_research_job(job_id: str, request: Request):
+    user = require_owner(request)
+    from personal_edition import jobs
+    job = jobs.get(job_id, owner_id=user.id)
+    if not job:
+        raise HTTPException(status_code=404, detail="RESEARCH_JOB_NOT_FOUND")
+    return _job_payload(job)
 
 
 @router.get("/personal/certification/report/{report_id}")
@@ -193,6 +280,8 @@ def _replay_execution_context(symbol, payload):
 
 def _personal_json_safe(value):
     """Convert evaluator/pandas scalar values into JSON-safe primitives."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     if isinstance(value, dict):
@@ -274,94 +363,90 @@ def _personal_strategy_panel_snapshot():
         return None, "evaluation_pending"
 
 
+def _validate_replay_request(payload: dict):
+    symbol = str(payload.get("symbol") or "EURUSD").upper()
+    strategy = str(payload.get("strategy") or "baseline_v1")
+    start = datetime.fromisoformat(str(payload["start"]).replace("Z", "+00:00"))
+    end_value = payload.get("end")
+    end = datetime.fromisoformat(str(end_value).replace("Z", "+00:00")) if end_value else datetime.now(timezone.utc)
+    if start.tzinfo is None or end.tzinfo is None:
+        raise ValueError("timezone is required")
+    if end <= start:
+        raise ValueError("end must be after start")
+    # Calendar years, rather than a fixed 1,825-day approximation, admit the
+    # full five-calendar-year archive even when a leap day is included.
+    limit = pd.Timestamp(start).tz_convert("UTC") + pd.DateOffset(years=5)
+    if pd.Timestamp(end).tz_convert("UTC") > limit:
+        raise ValueError("replay range cannot exceed five calendar years")
+    return symbol, strategy, start, end
+
+
+def _execute_personal_replay(payload: dict, progress=None):
+    from services.strategy_lab import run_replay
+    symbol, strategy, start, end = _validate_replay_request(payload)
+    replay_settings = _replay_execution_context(symbol, payload)
+    history_source = "indicator_candle_store"
+    archive_root = os.getenv("RESEARCH_ARCHIVE_ROOT")
+    result = None
+    if callable(progress):
+        progress(15, "loading_admitted_history")
+    if archive_root:
+        from services.research_historical_archive import load_archive
+        archived15 = load_archive(archive_root, symbol, "15m", start, end)
+        archived5 = load_archive(archive_root, symbol, "5m", start, end)
+        if not archived15.empty and not archived5.empty:
+            result = run_replay(symbol, strategy, start, end, frames=(archived15, archived5), settings=replay_settings)
+            history_source = "research_archive"
+    if result is None:
+        try:
+            from services.research_archive_database import load_db_archive
+            archived15 = load_db_archive(symbol, "15m", start, end)
+            archived5 = load_db_archive(symbol, "5m", start, end)
+            if not archived15.empty and not archived5.empty:
+                if callable(progress):
+                    progress(35, "replaying_neon_archive")
+                result = run_replay(symbol, strategy, start, end, frames=(archived15, archived5), settings=replay_settings)
+                history_source = "research_archive_neon"
+        except Exception as exc:
+            print("PERSONAL_RESEARCH_DB_ARCHIVE_READ_ERROR =", {"symbol": symbol, "error": f"{type(exc).__name__}: {exc}"})
+    try:
+        if result is None:
+            if callable(progress):
+                progress(35, "replaying_admitted_candles")
+            result = run_replay(symbol, strategy, start, end, settings=replay_settings)
+    except ValueError as exc:
+        if "historical" not in str(exc).lower() or "candles" not in str(exc).lower():
+            raise
+        from ctrader_connector import fetch_ctrader_historical_candles
+        frame15 = fetch_ctrader_historical_candles(symbol, "15m", start, end)
+        frame5 = fetch_ctrader_historical_candles(symbol, "5m", start, end)
+        if frame15 is None or frame5 is None or frame15.empty or frame5.empty:
+            raise
+        result = run_replay(symbol, strategy, start, end, frames=(frame15, frame5), settings=replay_settings)
+        history_source = "ctrader_closed_candles_fallback"
+    if callable(progress):
+        progress(95, "finalizing_replay_ledger")
+    result["history_source"] = history_source
+    return {"ok": True, "personal_edition": True, **result}
+
+
 @router.post("/strategy-lab/replay")
 def personal_strategy_lab_replay(payload: dict, request: Request):
-    """Owner-gated, analysis-only replay for the preserved Strategy Lab page."""
-    require_owner(request)
+    """Queue an owner-gated replay so long archives never block HTTP."""
+    user = require_owner(request)
     try:
-        from services.strategy_lab import run_replay
-        symbol = str(payload.get("symbol") or "EURUSD").upper()
-        strategy = str(payload.get("strategy") or "baseline_v1")
-        start = datetime.fromisoformat(str(payload["start"]).replace("Z", "+00:00"))
-        end_value = payload.get("end")
-        end = (
-            datetime.fromisoformat(str(end_value).replace("Z", "+00:00"))
-            if end_value else None
+        symbol, strategy, start, end = _validate_replay_request(payload)
+        normalized = {**payload, "symbol": symbol, "strategy": strategy,
+                      "start": start.isoformat(), "end": end.isoformat()}
+        job, _created = _start_job(
+            user.id, "replay", normalized,
+            lambda job_id, job_payload: _run_replay_job(job_id, job_payload),
         )
-        if start.tzinfo is None or (end is not None and end.tzinfo is None):
-            raise ValueError("timezone is required")
-        if end is not None and end <= start:
-            raise ValueError("end must be after start")
-        replay_settings = _replay_execution_context(symbol, payload)
-        history_source = "indicator_candle_store"
-        archive_root = os.getenv("RESEARCH_ARCHIVE_ROOT")
-        if archive_root:
-            from services.research_historical_archive import load_archive
-            archived15 = load_archive(archive_root, symbol, "15m", start, end)
-            archived5 = load_archive(archive_root, symbol, "5m", start, end)
-            if not archived15.empty and not archived5.empty:
-                result = run_replay(
-                    symbol, strategy, start, end,
-                    frames=(archived15, archived5), settings=replay_settings,
-                )
-                history_source = "research_archive"
-            else:
-                result = None
-        else:
-            result = None
-        if result is None:
-            # V38.10 durable Neon archive. This path is read-only and takes
-            # precedence over bounded broker pagination when admitted history
-            # is available online.
-            try:
-                from services.research_archive_database import load_db_archive
-                archive_end = end or datetime.now(timezone.utc)
-                archived15 = load_db_archive(symbol, "15m", start, archive_end)
-                archived5 = load_db_archive(symbol, "5m", start, archive_end)
-                if not archived15.empty and not archived5.empty:
-                    result = run_replay(
-                        symbol, strategy, start, end,
-                        frames=(archived15, archived5), settings=replay_settings,
-                    )
-                    history_source = "research_archive_neon"
-            except Exception as exc:
-                print("PERSONAL_RESEARCH_DB_ARCHIVE_READ_ERROR =", {
-                    "symbol": symbol, "error": f"{type(exc).__name__}: {exc}",
-                })
-        try:
-            if result is None:
-                result = run_replay(symbol, strategy, start, end, settings=replay_settings)
-        except ValueError as exc:
-            # Strategy Lab historically reads the immutable IndicatorCandle
-            # table.  Personal Edition chart history can be supplied directly
-            # by the selected cTrader account, so use that same closed-candle
-            # source when the legacy store has no rows for the requested
-            # window.  This remains read-only and fail-closed: no candles are
-            # synthesized, bridged, or inferred.
-            if "historical" not in str(exc).lower() or "candles" not in str(exc).lower():
-                raise
-            from ctrader_connector import fetch_ctrader_historical_candles
-            frame15 = fetch_ctrader_historical_candles(
-                symbol, "15m", start, end
-            )
-            frame5 = fetch_ctrader_historical_candles(
-                symbol, "5m", start, end
-            )
-            if frame15 is None or frame5 is None or frame15.empty or frame5.empty:
-                raise
-            result = run_replay(
-                symbol, strategy, start, end, frames=(frame15, frame5),
-                settings=replay_settings,
-            )
-            history_source = "ctrader_closed_candles_fallback"
-        result["history_source"] = history_source
-        return {"ok": True, "personal_edition": True, **result}
+        return JSONResponse(_job_payload(job), status_code=202)
     except KeyError as exc:
         raise HTTPException(status_code=422, detail=f"missing field: {exc.args[0]}") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"PERSONAL_REPLAY_UNAVAILABLE: {type(exc).__name__}") from exc
 
 
 @router.get("/fundamentals/insight")

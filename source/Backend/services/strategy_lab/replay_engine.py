@@ -29,7 +29,7 @@ from . import (
 from .data_source import load_candles
 from .metrics import summarize_r
 
-MAX_SPAN_DAYS = 1825
+MAX_SPAN_CALENDAR_YEARS = 5
 PURE_5M_STRATEGIES = {
     "v3_m5_two_close",
     "v3a_m5_bos_body_50",
@@ -275,8 +275,11 @@ def run_replay(symbol, strategy, start, end=None, *, session_factory=None, frame
         )
     strategy_candidates, strategy_evaluate_event, strategy_resolve_trade = _strategy_engine(strategy)
     start, end = _utc(start), _utc(end or datetime.now(timezone.utc))
-    if end <= start or end-start > pd.Timedelta(days=MAX_SPAN_DAYS):
-        raise ValueError(f"replay range must be between 1 second and {MAX_SPAN_DAYS} days")
+    if end <= start:
+        raise ValueError("replay range must be positive")
+    calendar_limit = start + pd.DateOffset(years=MAX_SPAN_CALENDAR_YEARS)
+    if end > calendar_limit:
+        raise ValueError(f"replay range must be between 1 second and {MAX_SPAN_CALENDAR_YEARS} calendar years")
     if settings is None:
         loaded = get_strategy_settings(session_factory) if session_factory else get_strategy_settings()
         settings = {**defaults(), **(loaded.get("current", loaded) if isinstance(loaded, dict) else {})}

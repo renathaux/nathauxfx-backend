@@ -102,7 +102,7 @@ def test_certification_csrf_accepts_shared_client_header_and_rejects_missing_or_
     app = _app(monkeypatch)
     monkeypatch.setenv("PERSONAL_CERTIFICATION_ENABLED", "true")
     monkeypatch.setenv("PERSONAL_CERTIFICATION_STAGE", "staging")
-    monkeypatch.setattr(certification, "run_certification", lambda: {
+    monkeypatch.setattr(certification, "run_certification", lambda progress=None: {
         "report_id": "csrf-test", "report_sha256": "hash", "certification_status": "CONDITIONAL"
     })
     client = TestClient(app)
@@ -125,8 +125,17 @@ def test_certification_csrf_accepts_shared_client_header_and_rejects_missing_or_
         "/personal/certification/run", json={},
         headers={**base, "X-FlowSignal-CSRF": csrf},
     )
-    assert valid.status_code == 200
-    assert valid.json()["report_id"] == "csrf-test"
+    assert valid.status_code == 202
+    assert valid.json()["job_id"]
+    job_id = valid.json()["job_id"]
+    for _ in range(20):
+        status = client.get(f"/personal/certification/jobs/{job_id}", headers=base)
+        assert status.status_code == 200
+        if status.json()["status"] == "completed":
+            assert status.json()["result"]["report_id"] == "csrf-test"
+            break
+    else:
+        raise AssertionError("certification job did not complete")
 
     # The original dashboard owner tab authenticates with the HttpOnly cookie
     # plus its bearer-backed owner session.  It must work without requiring a
@@ -140,7 +149,7 @@ def test_certification_csrf_accepts_shared_client_header_and_rejects_missing_or_
         "/personal/certification/run", json={},
         headers={"X-FlowSignal-CSRF": secure_login.json()["csrf_token"]},
     )
-    assert cookie_only.status_code == 200
+    assert cookie_only.status_code == 202
 
 
 def test_ctrader_oauth_state_is_owner_bound_and_single_use(monkeypatch):
