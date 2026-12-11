@@ -126,9 +126,17 @@ def _run_certification_job(job_id: str):
         return
     _RESEARCH_WORKER_SEMAPHORE.acquire()
     try:
-        report = certification.run_certification(
-            progress=lambda value, stage: jobs.progress(job_id, value, stage)
-        )
+        current = jobs.get(job_id) or {}
+        identity = current.get("payload") or {}
+        progress = lambda value, stage: jobs.progress(job_id, value, stage)
+        try:
+            report = certification.run_certification(progress=progress, job_identity=identity)
+        except TypeError as exc:
+            # Compatibility for isolated tests that stub the old callback
+            # shape; production V38.12 always receives the identity.
+            if "job_identity" not in str(exc):
+                raise
+            report = certification.run_certification(progress=progress)
         jobs.complete(job_id, _personal_json_safe(report), result_id=report.get("report_id"))
     except Exception as exc:
         jobs.fail(job_id, f"{type(exc).__name__}: {exc}")
@@ -254,12 +262,20 @@ def personal_certification_status(request: Request):
 
 @router.post("/personal/certification/run")
 def personal_certification_run(request: Request):
-    """Run the bounded, read-only V38.11 certification from the dashboard."""
+    """Run the owner-authenticated, read-only V38.12 certification."""
     user = _require_staging_certification(request, csrf=True)
+    from personal_edition import certification
+    identity = certification.certification_identity()
     job, _created = _start_job(
         user.id,
         "certification",
-        {"scope": "v38.11", "symbols": ["EURUSD", "XAUUSD"]},
+        {
+            "scope": "v38.12",
+            "symbols": ["EURUSD", "XAUUSD"],
+            "execution_engine_version": identity["execution_engine_version"],
+            "execution_source_sha256": identity["execution_source_sha256"],
+            "configuration_sha256": identity["configuration_sha256"],
+        },
     )
     return JSONResponse(_job_payload(job), status_code=202)
 
@@ -306,7 +322,7 @@ def personal_certification_report(report_id: str, request: Request):
     return Response(
         content=content,
         media_type="text/html",
-        headers={"Content-Disposition": f'attachment; filename="nathauxfx-v38.11-{report_id}.html"'},
+        headers={"Content-Disposition": f'attachment; filename="nathauxfx-v38.12-{report_id}.html"'},
     )
 
 

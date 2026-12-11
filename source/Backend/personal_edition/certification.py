@@ -28,6 +28,7 @@ _WINDOW_DAYS = None
 _ARCHIVE_CHUNK_DAYS = 31
 _SYMBOLS = ("EURUSD", "XAUUSD")
 _TIMEFRAMES = ("5m", "15m")
+EXECUTION_ENGINE_VERSION = "v38.12-execution-mathematics-v1"
 
 
 class CertificationUnavailable(RuntimeError):
@@ -90,6 +91,31 @@ def _source_hashes():
         except OSError:
             result[name] = None
     return result
+
+
+def certification_identity():
+    """Return the immutable identity used to deduplicate certification jobs."""
+    source_hashes = _source_hashes()
+    configuration = {
+        "scope": "complete_admitted_archive",
+        "symbols": list(_SYMBOLS),
+        "timeframes": list(_TIMEFRAMES),
+        "strategy": "baseline_v1",
+        "archive_chunk_days": _ARCHIVE_CHUNK_DAYS,
+        "risk_per_trade_percent": 1.0,
+        "cost_scenarios": ["zero_cost", "observed_quote_cost", "stress_quote_cost"],
+        "stress_spread_factor": 1.5,
+        "gap_policy": "quarantine_unknown_intervals_no_bridging",
+        "intrabar_policy": "ambiguous_same_candle_not_assumed_favorable",
+        "oracle": "tp1_tp2_protected_stop_gap_aware_v1",
+    }
+    config_hash = _digest(configuration)
+    return {
+        "execution_engine_version": EXECUTION_ENGINE_VERSION,
+        "execution_source_sha256": source_hashes,
+        "configuration": configuration,
+        "configuration_sha256": config_hash,
+    }
 
 
 def _timestamp(value) -> pd.Timestamp:
@@ -471,7 +497,7 @@ def _run_symbol(symbol: str, broker: dict, quote: dict, progress=None, *, progre
     }
 
 
-def run_certification(progress=None) -> dict:
+def run_certification(progress=None, job_identity=None) -> dict:
     if not enabled():
         raise CertificationUnavailable("staging certification control is disabled")
     # The certification surface is read-only.  Refuse to run if a caller has
@@ -545,6 +571,7 @@ def run_certification(progress=None) -> dict:
             "window_days_per_symbol": "complete_admitted_archive",
             "archive_source": "neon_admitted_research_archive",
             "historical_cost_limitation": "Current quote spread and recent closed-deal commission are conditional sensitivities; historical bid/ask, slippage and a tariff are not inferred from candles.",
+            "execution_identity": job_identity or certification_identity(),
         },
         "broker": broker,
         "quotes": quotes,
@@ -577,10 +604,15 @@ def latest_report():
     with _REPORT_LOCK:
         report = next(reversed(_REPORTS.values())) if _REPORTS else None
     if report is not None:
-        return report
+        if report.get("report_version") == "v38.12-execution-mathematics-certification-v1":
+            return report
+        report = None
     try:
         from personal_edition.jobs import latest_result
-        return latest_result("certification")
+        candidate = latest_result("certification")
+        if isinstance(candidate, dict) and candidate.get("report_version") == "v38.12-execution-mathematics-certification-v1":
+            return candidate
+        return None
     except Exception:
         return None
 
