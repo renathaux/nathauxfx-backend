@@ -102,6 +102,30 @@ def _home() -> str:
     return (_STATIC_DIR / "index.html").read_text(encoding="utf-8")
 
 
+def _resume_research_jobs() -> None:
+    """Resume bounded research work left queued by a Render restart."""
+    try:
+        from personal_edition import jobs, routes
+        jobs.ensure_table()
+        for job in jobs.resume_candidates():
+            target = {
+                "certification": lambda job_id, _payload: routes._run_certification_job(job_id),
+                "replay": routes._run_replay_job,
+            }.get(job.get("job_type"))
+            if target is None:
+                jobs.fail(job["job_id"], "UNKNOWN_RESEARCH_JOB_TYPE")
+                continue
+            import threading
+            threading.Thread(
+                target=target, args=(job["job_id"], job.get("payload") or {}),
+                daemon=True, name=f"personal-resume-{job['job_id'][:8]}",
+            ).start()
+    except Exception as exc:
+        # A missing migration must not make the owner dashboard unavailable;
+        # startup_recovery will apply it before the next process restart.
+        print("PERSONAL_RESEARCH_JOB_RESUME_SKIPPED =", type(exc).__name__)
+
+
 def create_app() -> FastAPI:
     global _app
     if _app is not None:
@@ -190,6 +214,7 @@ def create_app() -> FastAPI:
         api_module is not None
         and getattr(api_module, "_PERSONAL_RECOVERY_V1_INSTALLED", False)
     )
+    app.add_event_handler("startup", _resume_research_jobs)
     _app = app
     return app
 

@@ -36,6 +36,16 @@ def test_research_jobs_are_durable_deduplicated_and_owner_scoped():
     assert jobs.find_result("replay-result", engine=engine)["job_id"] == first["job_id"]
 
 
+def test_restart_resume_candidates_are_bounded():
+    from personal_edition import jobs
+
+    engine = _engine()
+    jobs.ensure_table(engine=engine)
+    first, _ = jobs.create("owner-1", "replay", {"symbol": "EURUSD"}, engine=engine)
+    candidates = jobs.resume_candidates(engine=engine)
+    assert [item["job_id"] for item in candidates] == [first["job_id"]]
+
+
 def test_replay_accepts_five_calendar_years_and_rejects_longer_window():
     from personal_edition.routes import _validate_replay_request
 

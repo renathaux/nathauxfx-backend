@@ -13,7 +13,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, Column, DateTime, Integer, MetaData, String, Table, Text, and_, select, update
+from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, Text, and_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from db import engine as default_engine
@@ -185,4 +185,32 @@ def latest_result(job_type: str, *, engine=None):
             .order_by(jobs.c.finished_at.desc()).limit(1)
         ).mappings().first()
     return ( _row_payload(row) or {} ).get("result")
+
+
+def resume_candidates(*, engine=None, stale_after_seconds: int = 120):
+    """Return queued work and re-queue work abandoned by a process restart."""
+    chosen = _engine(engine)
+    cutoff = _now().timestamp() - int(stale_after_seconds)
+    try:
+        with chosen.begin() as connection:
+            rows = connection.execute(
+                select(jobs).where(jobs.c.status == "queued")
+                .order_by(jobs.c.created_at.asc()).limit(4)
+            ).mappings().all()
+            stale = connection.execute(
+                select(jobs.c.job_id).where(and_(
+                    jobs.c.status == "running",
+                    jobs.c.updated_at < datetime.fromtimestamp(cutoff, tz=timezone.utc),
+                )).limit(4)
+            ).scalars().all()
+            if stale:
+                connection.execute(update(jobs).where(jobs.c.job_id.in_(stale)).values(
+                    status="queued", stage="requeued_after_restart", updated_at=_now(), error=None
+                ))
+                rows += connection.execute(select(jobs).where(jobs.c.job_id.in_(stale))).mappings().all()
+    except Exception:
+        # Startup must remain available if a migration is still being applied;
+        # the next request will create/read the registry normally.
+        return []
+    return [_row_payload(row) for row in rows]
 
